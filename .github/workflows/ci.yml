@@ -21,7 +21,7 @@ jobs:
       - name: Profiles from 2D drawings (extrude, revolve)
         run: cargo test -p lili-geom --test profile_bridge -- --nocapture
       - name: The 2D bridge refuses what it must (unit tests)
-        run: cargo test -p lili-geom --lib cad2d:: -- --nocapture
+        run: "cargo test -p lili-geom --lib cad2d:: -- --nocapture"
       - name: Curved-curved cuts, measured
         run: cargo test -p lili-geom --test ssi_investigation -- --nocapture
       - name: Keep the exported STEP
