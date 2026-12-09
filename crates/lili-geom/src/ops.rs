@@ -75,7 +75,11 @@ fn local_frame(a: &Body, b: &Body) -> Result<Option<Vec3>> {
     if a.is_mesh() || b.is_mesh() {
         return Ok(None);
     }
-    let (ba, bb) = (a.exact_bounds()?, b.exact_bounds()?);
+    // A body the engine cannot read back (a sphere far out, today) gets no frame: the boolean
+    // then fails exactly as it did before this, and this cannot fail it earlier.
+    let (Ok(ba), Ok(bb)) = (a.exact_bounds(), b.exact_bounds()) else {
+        return Ok(None);
+    };
     if ba.is_empty() || bb.is_empty() {
         return Ok(None);
     }
@@ -89,14 +93,20 @@ fn local_frame(a: &Body, b: &Body) -> Result<Option<Vec3>> {
 
 /// Whether the body is several lumps and two of them meet: a zero-thickness contact.
 fn lumps_meet(body: &Body) -> Result<bool> {
-    let lumps = body.lumps()?;
+    // A check must never fail a boolean that worked: a body the engine cannot read back is left
+    // to the paths that already handle it.
+    let Ok(lumps) = body.lumps() else {
+        return Ok(false);
+    };
     if lumps.len() < 2 {
         return Ok(false);
     }
     for i in 0..lumps.len() {
         for j in (i + 1)..lumps.len() {
-            if !apart(&lumps[i], &lumps[j])? {
-                return Ok(true);
+            match apart(&lumps[i], &lumps[j]) {
+                Ok(true) => {}
+                Ok(false) => return Ok(true),
+                Err(_) => return Ok(false),
             }
         }
     }
