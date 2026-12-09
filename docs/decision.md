@@ -64,3 +64,35 @@ mesh CSG: مثلثات بس، مفيش حدود وسطوح، ومفيش STEP. ض
 1. CI يشغّل `cargo test -p lili-geom --test milestone` على runner عادي (الصندوق المحلي بطيء في بناء `solidcore`).
 2. بعد ما يبان أخضر: `lili-3d` يتغيّر ياخد `lili-geom` كـdependency، وتتشال النسخ الخمسة القديمة من `crates/`.
 3. توحيد طبقة NURBS بين `cadcraft-geom` و`lili-geom-core`.
+
+## فشل البناء محلياً: rustc بيتقتل بالـOOM (موثّق، مش مخبّي)
+
+على الصندوق (2GB RAM، 1 CPU، من غير swap) بناء النواة المنقولة بيفشل في crate واحد بالظبط: `solidcore`.
+
+```
+$ CARGO_BUILD_JOBS=1 cargo build -p lili-geom
+   Compiling solidcore v1.0.1 (https://github.com/tangency-labs/solidcore?rev=8ddce901...)
+error: could not compile `solidcore` (lib)
+```
+
+ودي رسالة الـkernel من `dmesg`:
+
+```
+oom-kill:constraint=CONSTRAINT_NONE,...global_oom,task_memcg=/,task=rustc,pid=5982,uid=1000
+Out of memory: Killed process 5982 (rustc) total-vm:2828068kB, anon-rss:1808980kB, ... UID=1000
+```
+
+يعني `rustc` وصل 1.77GB RSS والـkernel قتله. ده مش خطأ في الكود؛ ده سقف الذاكرة.
+
+### الحل اللي بيشتغل على الصندوق الصغير
+
+الـprofile الافتراضي في الـworkspace بيبني الاعتماديات بـ`opt-level = 2` و`debug = 2`، والاتنين بيضاعفوا ذاكرة LLVM. البناء الأخف:
+
+```sh
+CARGO_BUILD_JOBS=1 cargo build -p lili-geom \
+  --config 'profile.dev.debug=0' \
+  --config 'profile.dev.package."*".debug=0' \
+  --config 'profile.dev.package."*".opt-level=1'
+```
+
+ده اللي بنجرّبه على الصندوق. على جهاز المستخدم أو على CI (ذاكرة أكبر) الـprofile الافتراضي بيمشي عادي، والـworkflow في `.github/workflows/ci.yml` بيستخدمه زي ما هو.

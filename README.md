@@ -68,6 +68,19 @@ step bytes = 43787      ← وفي الملف: ADVANCED_FACE = 0، CYLINDRICAL_S
 
 الجرد الكامل بالأرقام: [docs/inventory.md](docs/inventory.md).
 
+## ملاحظة على البناء محلياً (صندوق 2GB)
+
+بناء النواة على صندوق 2GB/1CPU بيفشل في `solidcore`: `rustc` بيوصل 1.77GB والـOOM killer بيقتله.
+الأمر والخطأ كاملين في [docs/decision.md](docs/decision.md#فشل-البناء-محلياً-rustc-بيتقتل-بالـoom-موثّق-مش-مخبّي).
+البناء الأخف اللي بيشتغل على الصندوق:
+
+```sh
+CARGO_BUILD_JOBS=1 cargo build -p lili-geom \
+  --config 'profile.dev.debug=0' \
+  --config 'profile.dev.package."*".debug=0' \
+  --config 'profile.dev.package."*".opt-level=1'
+```
+
 ## الاعتمادات والترخيص
 
 MIT OR Apache-2.0 للكود المنقول من SketCraft. المحرك sketcore (SMLib port) Apache-2.0. التفاصيل في [ATTRIBUTION.md](ATTRIBUTION.md).
