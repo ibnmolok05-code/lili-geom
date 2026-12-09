@@ -116,5 +116,9 @@ fn step_export() {
     assert!(step.starts_with("ISO-10303-21;"), "a Part 21 file");
     assert!(faces >= body.face_count(), "every B-rep face must be written, got {faces}");
     assert!(cylinders >= 1, "the hole's cylindrical surface must be written");
-    std::fs::write("lili-geom-milestone.step", &step).expect("write the STEP file");
+    // Written at the repository root, where CI uploads it as an artifact (cargo runs the
+    // test with the crate directory as the working directory).
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lili-geom-milestone.step");
+    std::fs::write(&out, &step).expect("write the STEP file");
+    println!("step written to {}", out.display());
 }
