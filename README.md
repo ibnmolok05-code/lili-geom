@@ -23,6 +23,29 @@
 cargo test -p lili-geom --test milestone -- --nocapture
 ```
 
+## النتيجة المتحققة (CI، run 48400862504)
+
+`cargo test -p lili-geom --test milestone` — 5/5 نجحوا على `ubuntu-latest`:
+
+```
+running 5 tests
+cube: faces=6 mesh=false
+cut: faces=7
+volume: before=1000000.000 after=803650.459 lost=196349.541 expected=196349.541
+mesh: triangles=1760 edges=2640 not-shared-by-two=0
+step: bytes=12370 ADVANCED_FACE=7 CYLINDRICAL_SURFACE=1
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+```
+
+اللي الأرقام دي بتقوله:
+- المكعب B-rep حقيقي (6 أوجه، `is_mesh() == false`).
+- بعد طرح الأسطوانة: 7 أوجه — 6 جدران مسطحة + حيطة أسطوانية واحدة.
+- الحجم نقص 196,349.541 مم³، والمتوقع π×25²×100 = 196,349.541 بالظبط (SMLib بيكامل على السطوح الحقيقية، مش على المثلثات).
+- الـmesh مقفول: 1,760 مثلث و2,640 ضلع، ومفيش ولا ضلع واحد مش مشترك في مثلثين.
+- الـSTEP فيه 7 `ADVANCED_FACE` و1 `CYLINDRICAL_SURFACE` — كل وجه في الـB-rep اتكتب، وحيطة الفتحة معاها.
+
+الـSTEP المصدَّر بيترفع كـartifact في كل تشغيل للـCI.
+
 ## القرار: نكمل على نواة العيلة، مش نبدأ مكتبة جديدة
 
 الاختيار اتقاس بأربع معايير: هل بتبني وتشتغل على صندوق 2GB، هل B-rep حقيقي، هل بتصدّر STEP، والترخيص وحجم الاعتماديات.

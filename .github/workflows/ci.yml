@@ -16,3 +16,9 @@ jobs:
         run: cargo build --workspace
       - name: Milestone (cube - cylinder, tessellate, STEP)
         run: cargo test -p lili-geom --test milestone -- --nocapture
+      - name: Keep the exported STEP
+        uses: actions/upload-artifact@v4
+        with:
+          name: lili-geom-milestone-step
+          path: lili-geom-milestone.step
+          if-no-files-found: error

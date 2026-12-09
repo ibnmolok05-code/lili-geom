@@ -59,6 +59,14 @@ mesh CSG: مثلثات بس، مفيش حدود وسطوح، ومفيش STEP. ض
 
 `docs/family-architecture.md` (النسخة اللي في المستودعات الأربعة) بتقول إن المحرك OpenCascade. الكود الفعلي في `lili-3d` على sketcore/SMLib. القرار هنا: نمشي على اللي موجود وشغال، والورقة تتحدّث، أو تتحسم خطة هجرة OCCT لو ده مطلوب. القرار ده للمستخدم مش للوكيل.
 
+## التحقق النهائي على CI
+
+الصندوق المحلي مش شايل `solidcore` (شوف تحت)، فالتشغيل النهائي على GitHub Actions:
+
+- Run 48400862504 (commit 7d9196d، `workflow_dispatch`، `ubuntu-latest`): **success**.
+- خطوة `Build the kernel`: success. خطوة `Milestone (cube - cylinder, tessellate, STEP)`: success.
+- مخرجات الاختبار: 5/5 نجحوا — 6 أوجه للمكعب، 7 أوجه بعد القطع، الحجم نقص 196,349.541 مم³ (المتوقع نفسه بالظبط)، 1,760 مثلث ومفيش ضلع مفتوح، وSTEP فيه 7 `ADVANCED_FACE` و1 `CYLINDRICAL_SURFACE`.
+
 ## الخطوة الجاية
 
 1. CI يشغّل `cargo test -p lili-geom --test milestone` على runner عادي (الصندوق المحلي بطيء في بناء `solidcore`).
