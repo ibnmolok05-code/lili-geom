@@ -1,2 +1,4 @@
 /target
 *.step
+# The STEP conformance fixtures the kernel's own tests read (the exported parts above stay out).
+!tests/step-conformance/*.step
