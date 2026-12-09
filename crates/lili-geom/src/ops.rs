@@ -35,9 +35,72 @@ pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Option<Body>> {
                 _ => None,
             });
         }
-        let r = guard("SMLib boolean", || crate::smlib_boolean::smlib_boolean(a, b, op));
-        with_operand_roles(a, b, op, r)
+        let r = with_operand_roles(a, b, op, combined(a, b, op))?;
+        // A union of solids that touch without sharing material (along an edge, at a vertex, at
+        // a single point) comes back as one body whose lumps meet, which is not a solid.
+        // SMLib's own check refuses that in one order and accepts it in the other, so it is
+        // judged here from the result, which has no order.
+        if op == BoolOp::Union {
+            if let Some(body) = &r {
+                if lumps_meet(body)? {
+                    return Err(KernelError::Invalid(
+                        "zero-thickness edge contact: the solids meet without sharing material, which is not a solid".into(),
+                    ));
+                }
+            }
+        }
+        Ok(r)
     })
+}
+
+/// Above this distance from the origin (mm) a boolean runs in a frame centred on its operands.
+/// Far out, the engine's absolute tolerances stop being small beside the coordinates: a sphere
+/// 100 m from the origin fails SMLib's own surface check before any boolean starts.
+const LOCAL_FRAME_ABOVE: f64 = 1e3;
+
+/// The boolean itself, in the operands' own frame when they are far from the origin, with the
+/// result moved back.
+fn combined(a: &Body, b: &Body, op: BoolOp) -> Result<Option<Body>> {
+    let Some(centre) = local_frame(a, b)? else {
+        return guard("SMLib boolean", || crate::smlib_boolean::smlib_boolean(a, b, op));
+    };
+    let moved = |body: &Body, by: Vec3| transform(body, by, Vec3::ZERO, Vec3::Z, 0.0);
+    let (sa, sb) = (moved(a, -centre)?, moved(b, -centre)?);
+    let r = guard("SMLib boolean", || crate::smlib_boolean::smlib_boolean(&sa, &sb, op))?;
+    r.map(|body| moved(&body, centre)).transpose()
+}
+
+/// Where to centre the frame, when the operands are far enough from the origin to need it.
+fn local_frame(a: &Body, b: &Body) -> Result<Option<Vec3>> {
+    if a.is_mesh() || b.is_mesh() {
+        return Ok(None);
+    }
+    let (ba, bb) = (a.exact_bounds()?, b.exact_bounds()?);
+    if ba.is_empty() || bb.is_empty() {
+        return Ok(None);
+    }
+    let c = Vec3::new(
+        (ba.min.x.min(bb.min.x) + ba.max.x.max(bb.max.x)) * 0.5,
+        (ba.min.y.min(bb.min.y) + ba.max.y.max(bb.max.y)) * 0.5,
+        (ba.min.z.min(bb.min.z) + ba.max.z.max(bb.max.z)) * 0.5,
+    );
+    Ok((c.x.abs().max(c.y.abs()).max(c.z.abs()) > LOCAL_FRAME_ABOVE).then_some(c))
+}
+
+/// Whether the body is several lumps and two of them meet: a zero-thickness contact.
+fn lumps_meet(body: &Body) -> Result<bool> {
+    let lumps = body.lumps()?;
+    if lumps.len() < 2 {
+        return Ok(false);
+    }
+    for i in 0..lumps.len() {
+        for j in (i + 1)..lumps.len() {
+            if !apart(&lumps[i], &lumps[j])? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// The union of `bodies` (at least one) in one SMLib call, each body taking part in about

@@ -171,3 +171,21 @@ fn the_hardest_result_survives_step() {
     assert!(faces >= body.face_count(), "every face must be written");
     assert!(cyls >= 2, "both hole walls must be written");
 }
+
+#[test]
+fn a_cut_far_from_the_origin() {
+    // 100 m and 1 km out: the engine's absolute tolerances are no longer small beside the
+    // coordinates, and SMLib's own surface check refused a sphere at 1e5 before the boolean
+    // started. The kernel now runs the boolean in the operands' own frame.
+    for off in [100_000.0, 1_000_000.0] {
+        let block = box_solid(
+            Vec3::new(off - 2.5, off - 2.5, off - 2.5),
+            Vec3::new(off + 2.5, off + 2.5, off + 2.5),
+        )
+        .expect("box");
+        let ball = sphere(Vec3::new(off, off, off + 2.5), 2.5).expect("sphere");
+        // The lower half of the sphere is inside the box.
+        let expected = 125.0 - 2.0 / 3.0 * PI * 2.5f64.powi(3);
+        check(&format!("cut_at_{off:.0}"), &cut(&block, &ball), expected, None);
+    }
+}
