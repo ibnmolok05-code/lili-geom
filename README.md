@@ -31,7 +31,7 @@ cargo test -p lili-geom --test milestone -- --nocapture
 |---|---|---|---|---|---|
 | **sketcore / نواة lili-3d** | أيوه (بطيء: solidcore لوحده بياخد دقايق على نواة واحدة) | أيوه | أيوه، قراءة وكتابة | Apache-2.0 | **مختار** |
 | truck 0.6/0.4/0.3/0.4 | أيوه، 70 ثانية | أيوه | **لأ**: نتيجة العمليات Boolean مش بتتكتب | Apache-2.0 (مش MIT) | مرفوض |
-| opencascade / occt-sys | لأ: مفيش OCCT على الصندوق، ومفيش root، وبناء OCCT من المصدر على 1 CPU/2GB مش واقعي | أيوه | أيوه | LGPL-2.1 | مش قابل للقياس هنا |
+| opencascade / occt-sys | لأ: مفيش OCCT على الصندوق، ومفيش root، وبناء OCCT من المصدر على 1 CPU/2GB مش واقعي | أيوه | أيوه | LGPL-2.1 مع استثناء يسمح بمنتج مقفول | مستبعد تقنياً، مش قانونياً |
 | csgrs / manifold | أيوه | لأ، mesh CSG | لأ | MIT / Apache-2.0 | مرفوض |
 
 ### الأدلة اللي اتشغلت فعلاً
@@ -83,4 +83,4 @@ CARGO_BUILD_JOBS=1 cargo build -p lili-geom \
 
 ## الاعتمادات والترخيص
 
-MIT OR Apache-2.0 للكود المنقول من SketCraft. المحرك sketcore (SMLib port) Apache-2.0. التفاصيل في [ATTRIBUTION.md](ATTRIBUTION.md).
+MIT OR Apache-2.0 للكود المنقول من SketCraft ([LICENSE-MIT](LICENSE-MIT) و[LICENSE-APACHE](LICENSE-APACHE)). المحرك sketcore (port لـusd-brep v1.0.1) Apache-2.0. بيان المصدر والعلامات في [NOTICE](NOTICE)، والتفاصيل في [ATTRIBUTION.md](ATTRIBUTION.md).

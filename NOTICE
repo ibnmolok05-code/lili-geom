@@ -1,0 +1,49 @@
+lili-geom
+Copyright 2026 Lili Apps
+
+This product includes software developed as part of the Lili family of applications.
+
+--------------------------------------------------------------------------------
+Apache License 2.0, Section 4(d) notice
+--------------------------------------------------------------------------------
+
+lili-geom is a derivative work of, and builds on, the following Apache-2.0 licensed software:
+
+1. sketcore / solidcore v1.0.1
+   https://github.com/tangency-labs/solidcore
+   Copyright the solidcore contributors.
+   Used as a pinned dependency (git rev in Cargo.toml). No file from solidcore is copied
+   into this repository, and no file from solidcore has been modified here, so Apache-2.0
+   Section 4(b) ("cause any modified files to carry prominent notices") has nothing to
+   mark. If a copy is ever vendored and patched, every patched file must carry a notice
+   saying that it was changed, and when.
+
+2. usd-brep v1.0.1 / NVIDIA SMLib
+   solidcore is a Rust port of NVIDIA's SMLib (usd-brep v1.0.1), Apache-2.0.
+   Copyright NVIDIA Corporation and the usd-brep contributors.
+   No SMLib source is included in this repository; it reaches lili-geom only through
+   solidcore.
+
+3. SketCraft
+   https://github.com/NakaSato/sketcraft
+   Copyright the SketCraft contributors.
+   The crates in crates/ were moved from the SketCraft-based lili-3d repository
+   (sketcraft-geom, sketcraft-kernel, sketcraft-step, sketcraft-smlib, sketcraft-profile)
+   and renamed. They are used under MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
+Trademarks, Apache License 2.0, Section 6
+--------------------------------------------------------------------------------
+
+"NVIDIA", "SMLib" and "usd-brep" are names of their respective owners. They appear here
+only to state the origin of the code, as the licence requires. Their use does not imply
+any endorsement, sponsorship or affiliation by NVIDIA Corporation or the SMLib / usd-brep
+projects. Marketing and product names for the Lili family must not suggest such
+endorsement: describe the kernel by Lili's own name, or as a B-rep geometry kernel.
+
+--------------------------------------------------------------------------------
+Licence
+--------------------------------------------------------------------------------
+
+lili-geom is licensed under MIT OR Apache-2.0, at your option. See LICENSE-MIT and
+LICENSE-APACHE. Dependencies keep their own licences; see ATTRIBUTION.md.
