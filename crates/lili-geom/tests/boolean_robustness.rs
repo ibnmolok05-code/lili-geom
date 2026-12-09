@@ -175,17 +175,34 @@ fn the_hardest_result_survives_step() {
 #[test]
 fn a_cut_far_from_the_origin() {
     // 100 m and 1 km out: the engine's absolute tolerances are no longer small beside the
-    // coordinates, and SMLib's own surface check refused a sphere at 1e5 before the boolean
-    // started. The kernel now runs the boolean in the operands' own frame.
+    // coordinates, so the kernel runs the boolean in the operands' own frame. A cylinder is the
+    // tool here because a sphere cannot even be read back at this distance (the next test).
     for off in [100_000.0, 1_000_000.0] {
         let block = box_solid(
-            Vec3::new(off - 2.5, off - 2.5, off - 2.5),
-            Vec3::new(off + 2.5, off + 2.5, off + 2.5),
+            Vec3::new(off - 5.0, off - 5.0, off - 5.0),
+            Vec3::new(off + 5.0, off + 5.0, off + 5.0),
         )
         .expect("box");
-        let ball = sphere(Vec3::new(off, off, off + 2.5), 2.5).expect("sphere");
-        // The lower half of the sphere is inside the box.
-        let expected = 125.0 - 2.0 / 3.0 * PI * 2.5f64.powi(3);
-        check(&format!("cut_at_{off:.0}"), &cut(&block, &ball), expected, None);
+        let bore = cylinder(Vec3::new(off, off, off - 10.0), Vec3::Z, 2.0, 20.0).expect("cylinder");
+        let expected = 1000.0 - PI * 2.0 * 2.0 * 10.0;
+        check(&format!("cut_at_{off:.0}"), &cut(&block, &bore), expected, None);
     }
+}
+
+/// A sphere 100 m from the origin is refused by the engine before any boolean starts: reading it
+/// back gives a NURBS form that is not its analytic surface. Recorded as it stands, so a fix
+/// shows up here as a change, and the local frame above cannot help a body that cannot be read.
+#[test]
+fn a_sphere_far_from_the_origin_is_refused_by_the_engine() {
+    let off = 100_000.0;
+    let ball = sphere(Vec3::new(off, off, off + 2.5), 2.5).expect("sphere built");
+    let block = box_solid(
+        Vec3::new(off - 2.5, off - 2.5, off - 2.5),
+        Vec3::new(off + 2.5, off + 2.5, off + 2.5),
+    )
+    .expect("box");
+    let err = boolean(&block, &ball, BoolOp::Cut).expect_err("the engine cannot read the sphere here");
+    let text = err.to_string();
+    println!("sphere at {off:.0}: {text}");
+    assert!(text.contains("NURBS form that is not its analytic surface"), "{text}");
 }
