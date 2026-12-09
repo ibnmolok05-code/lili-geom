@@ -315,12 +315,14 @@ fn check_loop(loops: &[Curve2], index: usize) -> Result<Checked> {
         }
     }
     let poly = polygon_of(loops);
+    // Crossing first: a bow tie's two lobes wind opposite ways and cancel, so it reads as no
+    // area, and "it crosses itself" is the reason a person can act on.
+    if self_crossing(&poly) {
+        return Err(KernelError::Invalid(format!("loop {index} crosses itself")));
+    }
     let area = double_area(&poly) / 2.0;
     if !(area.abs() > MIN_AREA) {
         return Err(KernelError::Invalid(format!("loop {index} has no area ({area:.3e} mm2)")));
-    }
-    if self_crossing(&poly) {
-        return Err(KernelError::Invalid(format!("loop {index} crosses itself")));
     }
     Ok(Checked { curves: loops.to_vec(), poly, area })
 }

@@ -154,6 +154,105 @@ fn a_half_disc_revolved_into_a_sphere() {
     check("sphere r20 from a half disc", &body, 4.0 / 3.0 * PI * 20.0f64.powi(3), Some(1));
 }
 
+/// Eight-point Gauss-Legendre nodes and weights on [0, 1]: exact for the degree-5 integrand
+/// of a cubic Bezier's `x dy - y dx`, so the area of a Bezier loop comes out to rounding.
+const GAUSS_X: [f64; 8] = [
+    0.019_855_071_751_231_9,
+    0.101_666_761_293_186_6,
+    0.237_233_795_041_835_5,
+    0.408_282_678_752_175_1,
+    0.591_717_321_247_824_8,
+    0.762_766_204_958_164_5,
+    0.898_333_238_706_813_4,
+    0.980_144_928_248_768_2,
+];
+const GAUSS_W: [f64; 8] = [
+    0.050_614_268_145_188_1,
+    0.111_190_517_226_687_2,
+    0.156_853_322_938_943_6,
+    0.181_341_891_689_181_0,
+    0.181_341_891_689_181_0,
+    0.156_853_322_938_943_6,
+    0.111_190_517_226_687_2,
+    0.050_614_268_145_188_1,
+];
+
+fn bez(p: [Vec2; 4], t: f64) -> Vec2 {
+    let v = 1.0 - t;
+    p[0] * (v * v * v) + p[1] * (3.0 * v * v * t) + p[2] * (3.0 * v * t * t) + p[3] * (t * t * t)
+}
+
+fn bez_d(p: [Vec2; 4], t: f64) -> Vec2 {
+    let v = 1.0 - t;
+    (p[1] - p[0]) * (3.0 * v * v) + (p[2] - p[1]) * (6.0 * v * t) + (p[3] - p[2]) * (3.0 * t * t)
+}
+
+/// The area enclosed by a closed loop of cubic Beziers (Green's theorem, exact by quadrature).
+fn bezier_loop_area(segs: &[[Vec2; 4]]) -> f64 {
+    let mut a = 0.0;
+    for s in segs {
+        for (x, w) in GAUSS_X.iter().zip(GAUSS_W.iter()) {
+            let p = bez(*s, *x);
+            let d = bez_d(*s, *x);
+            a += 0.5 * w * (p.x * d.y - p.y * d.x);
+        }
+    }
+    a
+}
+
+/// A circle of radius `r` at the origin as four cubic Beziers, the standard construction.
+fn circle_of_cubics(r: f64) -> Vec<[Vec2; 4]> {
+    let k = 4.0 / 3.0 * (PI / 8.0).tan();
+    (0..4)
+        .map(|q| {
+            let a = q as f64 * PI / 2.0;
+            let (ca, sa) = (a.cos(), a.sin());
+            let rot = |x: f64, y: f64| Vec2::new(x * ca - y * sa, x * sa + y * ca);
+            [
+                rot(r, 0.0),
+                rot(r, r * k),
+                rot(r * k, r),
+                rot(0.0, r),
+            ]
+        })
+        .collect()
+}
+
+#[test]
+fn a_circle_drawn_as_four_cubics_extruded() {
+    // The bridge already carries cubic Beziers, which is what any NURBS to Bezier converter
+    // produces. This is the measurement that the door is open: the sweep is exact against the
+    // area the Bezier loop actually encloses, and the loop is the standard four-cubic circle,
+    // which is itself 2.8e-4 larger in area than a true circle. That 2.8e-4 is the drawing's
+    // error, not the kernel's, so it is measured and printed, not asserted away.
+    let r = 20.0;
+    let h = 30.0;
+    let cubics = circle_of_cubics(r);
+    let loop_curves: Vec<Curve2> = cubics
+        .iter()
+        .map(|p| Curve2::Cubic { p0: p[0], p1: p[1], p2: p[2], p3: p[3] })
+        .collect();
+    let region = region_from_loops(&[loop_curves]).expect("one region");
+    let body = one(extrude(&Plane::XY, &[region], 0.0, h).expect("extruded"));
+
+    let enclosed = bezier_loop_area(&cubics);
+    let exact = enclosed * h;
+    let v = measure_mass(&body).expect("measured").volume;
+    let err = (v - exact).abs() / exact;
+    let (tris, open) = open_edges(&body);
+    let round = PI * r * r * h;
+    println!(
+        "four-cubic circle r{r} x{h}: volume={v:.6} bezier_loop_area*h={exact:.6} err={err:.2e} \
+         vs pi*r^2*h={round:.6} rel={:+.3e} faces={} triangles={tris} open_edges={open}",
+        (v - round) / round,
+        body.face_count()
+    );
+    assert_eq!(open, 0, "the mesh has open edges");
+    assert!(err < 1e-9, "the cubic sweep must be exact against the loop's own area: {err:.2e}");
+    let dev = (v - round).abs() / round;
+    assert!(dev < 5e-4, "a four-cubic circle must stay within 5e-4 of pi*r^2*h: {dev:.2e}");
+}
+
 #[test]
 fn a_drawing_that_cannot_be_a_region_is_refused() {
     let mut open = rectangle(0.0, 0.0, 10.0, 10.0);
