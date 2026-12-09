@@ -25,6 +25,7 @@ mod boundary;
 mod boundary_network;
 mod bridge;
 mod build;
+mod cad2d;
 #[cfg(test)]
 mod chamfer_sides_curved_tests;
 mod continuity;
@@ -169,6 +170,7 @@ pub use body::{
 pub use boundary::{Boundary, boundary_patch};
 pub use boundary_network::{BoundaryCurve, CurveSource, MAX_CHAIN_CURVES, MAX_EDGE_PICKS, boundary_join, boundary_surface};
 pub use bridge::{Frame, blend_between, bridge, chain, chain_closes, frames, frames_across, sample_grid};
+pub use cad2d::{Curve2, JOIN_TOL, MIN_AREA, loop_from_polyline, region_from_loops, regions_from_loops};
 pub use build::{
     PathSeg, box_solid, canonical_revolve_axis, cylinder, extrude, extrude_tapered, extrude_tapered_between, extrude_whole_sides, loft, loft_regions,
     loft_with_rails, path_polyline, planar_face_record, revolve, revolve_whole, sphere, sweep, sweep_with, torus,
