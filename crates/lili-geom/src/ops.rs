@@ -75,11 +75,12 @@ fn local_frame(a: &Body, b: &Body) -> Result<Option<Vec3>> {
     if a.is_mesh() || b.is_mesh() {
         return Ok(None);
     }
-    // A body the engine cannot read back (a sphere far out, today) gets no frame: the boolean
-    // then fails exactly as it did before this, and this cannot fail it earlier.
-    let (Ok(ba), Ok(bb)) = (a.exact_bounds(), b.exact_bounds()) else {
-        return Ok(None);
-    };
+    // The exact box comes from the engine, which cannot read a body far out (a sphere 100 m from
+    // the origin fails its surface check). That is the case the frame exists for, so when the
+    // exact box is unavailable the frame is taken from the outline box instead: it is built from
+    // the record alone, and a centre a little off still centres the operands.
+    let bounds = |x: &Body| x.exact_bounds().unwrap_or_else(|_| x.outline_bounds());
+    let (ba, bb) = (bounds(a), bounds(b));
     if ba.is_empty() || bb.is_empty() {
         return Ok(None);
     }

@@ -118,13 +118,16 @@ fn identity(a: &Prim, b: &Prim) -> Result<(), TestCaseError> {
     Ok(())
 }
 
-fn scale(a: &Prim, b: &Prim, k: f64) -> Result<(), TestCaseError> {
-    let sc = |p: &Prim| match p.clone() {
+fn scaled(p: &Prim, k: f64) -> Prim {
+    match p.clone() {
         Prim::Box { at, size } => Prim::Box { at: at.map(|x| x * k), size: size.map(|x| x * k) },
         Prim::Cyl { at, axis, r, h } => Prim::Cyl { at: at.map(|x| x * k), axis, r: r * k, h: h * k },
         Prim::Sph { at, r } => Prim::Sph { at: at.map(|x| x * k), r: r * k },
-    };
-    let (ba, bb, ka, kb) = (a.body(), b.body(), sc(a).body(), sc(b).body());
+    }
+}
+
+fn scale(a: &Prim, b: &Prim, k: f64) -> Result<(), TestCaseError> {
+    let (ba, bb, ka, kb) = (a.body(), b.body(), scaled(a, k).body(), scaled(b, k).body());
     let s = vol(&ba) + vol(&bb);
     for op in [BoolOp::Union, BoolOp::Intersect, BoolOp::Cut] {
         let (one, big) = (run(&ba, &bb, op), run(&ka, &kb, op));
@@ -363,6 +366,32 @@ fn half_cylinder_intersection_scales_with_the_solid() {
             assert!(result.validity().is_empty(), "{op:?} at scale {k}: {:?}", result.validity());
             let actual = measure(&result).unwrap().volume / (k * k * k);
             assert!(close(actual, expected, expected), "{op:?} at scale {k}: {actual} != {expected}");
+        }
+    }
+}
+
+/// The shrunk case from `scale_invariant`: two cylinders that meet at one point (A's surface
+/// reaches x = 18.75 at y = 0, B's starts at x = 18.75 on its equator), at three scales. There is
+/// no material to share, so the only sound answers are a refusal or an empty intersection; this
+/// prints what each scale actually gives, which is what decides whether the property may compare
+/// the two scales at all.
+#[test]
+fn point_contact_between_cylinders_at_three_scales() {
+    let a = Prim::Cyl { at: [5.0, 0.0, 0.0], axis: 2, r: 13.75, h: 17.5 };
+    let b = Prim::Cyl { at: [27.5, 0.0, 0.0], axis: 1, r: 8.75, h: 5.0 };
+    for k in [1.0, 0.05, 40.0] {
+        let (ka, kb) = (scaled(&a, k).body(), scaled(&b, k).body());
+        for op in [BoolOp::Union, BoolOp::Intersect] {
+            match boolean(&ka, &kb, op) {
+                Ok(None) => println!("k={k} {op:?}: empty"),
+                Ok(Some(body)) => println!(
+                    "k={k} {op:?}: volume={:.6} faces={} not_sound=[{}]",
+                    measure(&body).map(|m| m.volume).unwrap_or(f64::NAN),
+                    body.face_count(),
+                    body.validity().join("; ")
+                ),
+                Err(e) => println!("k={k} {op:?}: refused: {e}"),
+            }
         }
     }
 }
