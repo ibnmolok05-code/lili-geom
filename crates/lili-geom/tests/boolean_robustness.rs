@@ -116,10 +116,12 @@ fn curved_tool_in_a_curved_body() {
     let ball = sphere(Vec3::new(50.0, 50.0, 50.0), big).expect("sphere");
     let body = cut(&ball, &through(50.0, 50.0, r));
 
-    // A cylinder through a sphere's centre meets it on the circle at z = +-sqrt(R^2 - r^2),
-    // so the wall is 2*sqrt(R^2 - r^2) long, not the sphere's diameter.
-    let chord = 2.0 * (big * big - r * r).sqrt();
-    let expected = 4.0 / 3.0 * PI * big * big * big - PI * r * r * chord;
+    // What a drill removes is the part of the ball inside the cylinder, not a straight
+    // cylinder of height 2*sqrt(R^2 - r^2): integrating 2*sqrt(R^2 - rho^2) over the disc gives
+    // (4/3)*PI*(R^3 - (R^2 - r^2)^1.5). The earlier chord formula was too small, which is what
+    // made this case look 0.36% off; see docs/boolean-robustness.md.
+    let removed = 4.0 / 3.0 * PI * (big.powi(3) - (big * big - r * r).powf(1.5));
+    let expected = 4.0 / 3.0 * PI * big * big * big - removed;
     let v = measure_mass(&body).expect("measured").volume;
     let (tris, open) = open_edges(&body);
     let err = (v - expected).abs() / expected;
@@ -129,11 +131,10 @@ fn curved_tool_in_a_curved_body() {
     );
     assert_eq!(open, 0, "the mesh has open edges");
 
-    // Known gap, not hidden: the kernel comes out ~0.36% under the analytic volume on this
-    // one case (a curved tool through a curved body), where every other case here is exact
-    // to 1e-12. Recorded in docs/boolean-robustness.md; pinned so a change shows up.
-    assert!(err < 5e-3, "drilled sphere is {:.2e} off the analytic volume", err);
-    assert!((v - 454528.072).abs() < 1.0, "drilled sphere volume moved: {v:.3}");
+    // Curved tool through a curved body, measured against the right reference: it matches like
+    // every other case. Pinned so a change shows up.
+    assert!(err < 1e-9, "drilled sphere is {:.2e} off the analytic volume", err);
+    assert!((v - 454528.072).abs() < 1e-2, "drilled sphere volume moved: {v:.3}");
 }
 
 #[test]

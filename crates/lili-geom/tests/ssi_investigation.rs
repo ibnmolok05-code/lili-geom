@@ -1,11 +1,14 @@
-//! How much volume a curved-curved cut loses, and whether the loss scales.
+//! Curved-curved cuts, measured against a reference that is itself checked.
 //!
-//! The drilled sphere in `boolean_robustness` comes out 0.36% under the analytic volume while
-//! everything else is exact to 1e-12. This measures the same kind of cut at several sizes to
-//! say whether the error is a fixed geometric tolerance or something proportional.
+//! The drilled sphere used to be reported 0.36% under its analytic volume. That was the
+//! reference being wrong, not the kernel: the material a drill removes from a ball is not a
+//! straight cylinder of height `2*sqrt(R^2-r^2)`, it is the part of the ball inside the
+//! cylinder, which the ball's curvature makes larger. This measures the same cuts against the
+//! right reference, and the off-centre reference is a numeric integral that is checked against
+//! the closed form before it is used.
 //!
-//! These are measurements, not gates: they print and assert only what must always hold (a
-//! watertight mesh and a positive volume). The conclusions live in docs/boolean-robustness.md.
+//! These are measurements, not gates: they assert only what must always hold (positive volume,
+//! watertight mesh) and print the numbers. Conclusions live in docs/boolean-robustness.md.
 
 use std::f64::consts::PI;
 use lili_geom::{Body, BoolOp, MeshTolerance, boolean, box_solid, cylinder, measure_mass, sphere};
@@ -35,7 +38,7 @@ fn report(name: &str, body: &Body, analytic: f64) {
     let err = (v - analytic) / analytic;
     let open = open_edges(body);
     println!(
-        "{name}: volume={v:.4} analytic={analytic:.4} rel_err={err:+.3e} abs_err={:+.4} faces={} open_edges={open}",
+        "{name}: volume={v:.4} reference={analytic:.4} rel_err={err:+.3e} abs_err={:+.4} faces={} open_edges={open}",
         v - analytic,
         body.face_count()
     );
@@ -43,13 +46,51 @@ fn report(name: &str, body: &Body, analytic: f64) {
     assert_eq!(open, 0, "{name}: the mesh has open edges");
 }
 
+/// Volume of the part of a ball of radius `r_ball` inside a cylinder of radius `r` whose axis
+/// passes `offset` from the ball's centre. Closed form when the axis goes through the centre,
+/// otherwise a Simpson integral in the cylinder's own polar coordinates.
+fn ball_in_cylinder(r_ball: f64, r: f64, offset: f64) -> f64 {
+    if offset == 0.0 {
+        return 4.0 / 3.0 * PI * (r_ball.powi(3) - (r_ball * r_ball - r * r).powf(1.5));
+    }
+    // V = ∫∫ 2*sqrt(R^2 - q) * rho drho dtheta, q = offset^2 + rho^2 + 2*offset*rho*cos(theta)
+    let (nth, nr) = (2000usize, 1000usize);
+    let f = |t: f64, rho: f64| {
+        let q = offset * offset + rho * rho + 2.0 * offset * rho * t.cos();
+        if q >= r_ball * r_ball { 0.0 } else { 2.0 * (r_ball * r_ball - q).sqrt() * rho }
+    };
+    let hth = 2.0 * PI / nth as f64;
+    let hr = r / nr as f64;
+    let inner = |t: f64| {
+        let mut s = f(t, 0.0) + f(t, r);
+        for i in 1..nr {
+            s += if i % 2 == 0 { 2.0 } else { 4.0 } * f(t, i as f64 * hr);
+        }
+        s * hr / 3.0
+    };
+    let mut s = inner(0.0) + inner(2.0 * PI);
+    for i in 1..nth {
+        s += if i % 2 == 0 { 2.0 } else { 4.0 } * inner(i as f64 * hth);
+    }
+    s * hth / 3.0
+}
+
 fn drilled_sphere(r: f64) -> (Body, f64) {
     let big = 50.0;
     let ball = sphere(Vec3::new(50.0, 50.0, 50.0), big).expect("sphere");
     let tool = cylinder(Vec3::new(50.0, 50.0, -10.0), Vec3::Z, r, 120.0).expect("cylinder");
-    let chord = 2.0 * (big * big - r * r).sqrt();
-    let analytic = 4.0 / 3.0 * PI * big * big * big - PI * r * r * chord;
+    let analytic = 4.0 / 3.0 * PI * big * big * big - ball_in_cylinder(big, r, 0.0);
     (cut(&ball, &tool), analytic)
+}
+
+#[test]
+fn the_reference_agrees_with_the_closed_form() {
+    let (r_ball, r) = (50.0, 25.0);
+    let numeric = ball_in_cylinder(r_ball, r, 1e-12);
+    let closed = 4.0 / 3.0 * PI * (r_ball.powi(3) - (r_ball * r_ball - r * r).powf(1.5));
+    let rel = (numeric - closed) / closed;
+    println!("reference self-check at d->0: numeric={numeric:.4} closed={closed:.4} rel_err={rel:+.3e}");
+    assert!(rel.abs() < 1e-9, "the numeric reference disagrees with the closed form: {rel:+.3e}");
 }
 
 #[test]
@@ -86,12 +127,9 @@ fn a_cylinder_cut_out_of_a_cylinder() {
 
 #[test]
 fn a_cylinder_cut_off_centre() {
-    let big = 50.0;
-    let r = 15.0;
-    let offset = 20.0;
+    let (big, r, offset) = (50.0, 15.0, 20.0);
     let ball = sphere(Vec3::new(50.0, 50.0, 50.0), big).expect("sphere");
     let tool = cylinder(Vec3::new(50.0 + offset, 50.0, -10.0), Vec3::Z, r, 120.0).expect("cylinder");
-    let chord = 2.0 * (big * big - offset * offset - r * r).sqrt();
-    let analytic = 4.0 / 3.0 * PI * big * big * big - PI * r * r * chord;
+    let analytic = 4.0 / 3.0 * PI * big * big * big - ball_in_cylinder(big, r, offset);
     report("off_centre_hole", &cut(&ball, &tool), analytic);
 }
