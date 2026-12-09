@@ -18,6 +18,8 @@ jobs:
         run: cargo test -p lili-geom --test milestone -- --nocapture
       - name: Boolean robustness (holes, flush cut, curved tools, order)
         run: cargo test -p lili-geom --test boolean_robustness -- --nocapture
+      - name: Curved-curved cuts, measured
+        run: cargo test -p lili-geom --test ssi_investigation -- --nocapture
       - name: Keep the exported STEP
         uses: actions/upload-artifact@v4
         with:
