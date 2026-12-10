@@ -1,0 +1,128 @@
+name: cross-app
+# Acceptance test 1 of the shared model file (docs/lilim-v0.md, section 8): Lili CAD draws a
+# 100 x 60 mm rectangle on layer WALLS and writes plan.lilim, then Lili 3D and Lili BIM open it and
+# each reports the same content from its own model. Until this is green the claim is "specified",
+# not "working".
+#
+# The three apps are public, so they are cloned without a token. Each command line is built on its
+# own runner and handed to the last job as an artifact, so the three builds run side by side.
+on:
+  workflow_dispatch:
+  push:
+    # Only the branch this is being proved on: never main, and gone with the branch.
+    branches: [cross-app]
+
+permissions:
+  contents: read
+
+env:
+  CAD_REF: lilim-format
+  THREED_REF: lilim-format
+  BIM_REF: lilim-format
+
+jobs:
+  cad-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ibnmolok05-code/lili-cad
+          ref: ${{ env.CAD_REF }}
+          path: app
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the command line
+        run: cargo build --release -p cadcraft-cli --manifest-path app/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          retention-days: 1
+          name: cad-cli
+          path: app/target/release/cadcraft-cli
+      # The lock this resolved, so the branch can carry a real one instead of a stale file.
+      - name: The lock this resolved
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: cad-lock
+          path: app/Cargo.lock
+
+  three-d-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ibnmolok05-code/lili-3d
+          ref: ${{ env.THREED_REF }}
+          path: app
+      - uses: dtolnay/rust-toolchain@stable
+      # The headers the workspace's build scripts look for, as the app's own check job installs them.
+      - name: Linux libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libssl-dev pkg-config
+      - name: Build the command line
+        run: cargo build --release -p sketcraft-cli --manifest-path app/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          retention-days: 1
+          name: three-d-cli
+          path: app/target/release/sketcraft-cli
+      # The lock this resolved, so the branch can carry a real one instead of a stale file.
+      - name: The lock this resolved
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: three-d-lock
+          path: app/Cargo.lock
+
+  bim-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ibnmolok05-code/lili-bim
+          ref: ${{ env.BIM_REF }}
+          path: app
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+      - name: Build the command line
+        run: cargo build --release -p bimcraft-cli --manifest-path app/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          retention-days: 1
+          name: bim-cli
+          path: app/target/release/bimcraft-cli
+      # The lock this resolved, so the branch can carry a real one instead of a stale file.
+      - name: The lock this resolved
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: bim-lock
+          path: app/Cargo.lock
+
+  exchange:
+    needs: [cad-cli, three-d-cli, bim-cli]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: bin
+          merge-multiple: true
+      - name: CAD writes the plan, 3D and BIM open it
+        run: |
+          set -e
+          chmod +x bin/cadcraft-cli bin/sketcraft-cli bin/bimcraft-cli
+          python3 scripts/cross-app-exchange.py bin/cadcraft-cli bin/sketcraft-cli bin/bimcraft-cli
+      - name: The file, what each app reported, and the three pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: cross-app
+          path: exchange
