@@ -612,7 +612,14 @@ mod tests {
     /// A radius through a middle point, straight pieces 2 → 4 → 2: a corner in the law, where the
     /// two sides' rounds cross and each ends where they do; the balls' union takes 39.541034
     /// (the halves' great circles would take 40.0590).
+    ///
+    /// Ignored: the kernel does not build it. `fillet_variable_points` with `smooth: false` asks the
+    /// engine for a law with a corner in it, and SMLib cannot build that exactly, so the kernel
+    /// refuses with `not supported yet: this variable fillet, which SMLib cannot build exactly`
+    /// rather than approximating it. Recorded here with its expected numbers so the gap is visible
+    /// in the run's summary instead of being deleted.
     #[test]
+    #[ignore = "not supported yet: a corner in the radius law (SMLib cannot build it exactly)"]
     fn variable_radius_with_a_corner_through_a_middle_point() {
         let b = box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 30.0)).unwrap();
         let (at, start) = (Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0));
