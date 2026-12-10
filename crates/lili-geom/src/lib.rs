@@ -153,6 +153,7 @@ mod tspline;
 #[cfg(test)]
 mod untouched_faces_tests;
 mod validation;
+mod wall;
 mod validity;
 pub mod watch;
 
@@ -243,6 +244,7 @@ pub use topo::{TopoCounts, merged_topology, seam_flags};
 pub use tspline::tspline_sheet;
 pub use validation::{Validation, check_kept, validating};
 pub use validity::{SmlibCheck, Validity, smlib_dump_dir, validity};
+pub use wall::{Opening, wall, wall_plan};
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum KernelError {

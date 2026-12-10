@@ -34,6 +34,10 @@ jobs:
         run: cargo test -p lili-geom --test profile_bridge -- --nocapture
       - name: The 2D bridge refuses what it must (unit tests)
         run: "cargo test -p lili-geom --lib cad2d:: -- --nocapture"
+      # A wall as one solid: the plan from the 2D bridge, extruded, with openings cut. Every case
+      # asserts its volume and its soundness (docs/family-needs.md, the BIM element builder).
+      - name: Walls as solids (mitre, openings, refusals)
+        run: cargo test -p lili-geom --lib wall:: -- --nocapture
       - name: Curved-curved cuts, measured
         run: cargo test -p lili-geom --test ssi_investigation -- --nocapture
       - name: Chamfers, hidden lines, revolve on the axis, shelling (were never run)
