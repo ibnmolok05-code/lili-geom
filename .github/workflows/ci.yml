@@ -50,9 +50,15 @@ jobs:
       # The lib's own tests: 820 of them, every fillet, NURBS and STEP import test among them, none
       # of which had ever run in CI. This gate blocks every program moving onto the kernel, so it
       # runs first, right after the build, and it is read by its log.
+      # The harness gives each test thread Rust's default 2 MiB, and the engine's algorithms
+      # recurse: its README asks for 8 MiB, which is what the kernel's own worker threads get
+      # (`par::KERNEL_STACK`). Without this the run died with "fatal runtime error: stack
+      # overflow, aborting" and hid every test after it.
       - name: The lib's own tests
+        env:
+          RUST_MIN_STACK: "8388608"
         run: |
-          timeout 1200 cargo test -p lili-geom --lib -- --nocapture
+          timeout 3600 cargo test -p lili-geom --lib -- --nocapture
       # boolean_props gates. One case stays out of it on purpose: a sphere carried 100000 from the
       # origin cannot be read back by SMLib at all ("a NURBS form that is not its analytic
       # surface"), which is a kernel limitation written down with its numbers in

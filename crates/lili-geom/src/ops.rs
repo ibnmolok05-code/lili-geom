@@ -150,8 +150,10 @@ fn refused_when_only_touching(a: &Body, b: &Body, op: BoolOp, e: KernelError) ->
         Some(body) => crate::measure(&body).map(|m| m.volume).unwrap_or(f64::INFINITY),
     });
     let s = a.size().max(b.size()).max(1.0);
+    // Sharing no material is not enough: one body inside the other's cavity shares none either and
+    // is a sound body. Touching means the surfaces also meet.
     match shared {
-        Ok(v) if v <= 1e-9 * s * s * s => KernelError::Invalid(
+        Ok(v) if v <= 1e-9 * s * s * s && lumps_touch(a, b) => KernelError::Invalid(
             "zero-thickness edge contact: the solids meet without sharing material, which is not a solid".into(),
         ),
         _ => e,
@@ -159,6 +161,10 @@ fn refused_when_only_touching(a: &Body, b: &Body, op: BoolOp, e: KernelError) ->
 }
 
 /// Whether the body is several lumps and two of them meet: a zero-thickness contact.
+///
+/// Their boxes overlapping says nothing about that: a lump can sit inside another's cavity with
+/// nothing touching, which is a sound body (a hollow part with an island in it). So the lumps'
+/// surfaces are measured, and only surfaces that come within the tolerance count as meeting.
 fn lumps_meet(body: &Body) -> Result<bool> {
     // A check must never fail a boolean that worked: a body the engine cannot read back is left
     // to the paths that already handle it.
@@ -170,14 +176,28 @@ fn lumps_meet(body: &Body) -> Result<bool> {
     }
     for i in 0..lumps.len() {
         for j in (i + 1)..lumps.len() {
-            match apart(&lumps[i], &lumps[j]) {
-                Ok(true) => {}
-                Ok(false) => return Ok(true),
-                Err(_) => return Ok(false),
+            if lumps_touch(&lumps[i], &lumps[j]) {
+                return Ok(true);
             }
         }
     }
     Ok(false)
+}
+
+/// Whether two bodies' surfaces come within the tolerance of each other. A body that cannot be
+/// meshed says nothing, which is the safe answer: it never refuses a boolean that worked.
+fn lumps_touch(a: &Body, b: &Body) -> bool {
+    let chord = |x: &Body| (x.size() * 1e-3).max(1e-6);
+    let (ca, cb) = (chord(a), chord(b));
+    let (Ok(ma), Ok(mb)) = (a.mesh(&crate::MeshTolerance::chord(ca)), b.mesh(&crate::MeshTolerance::chord(cb))) else {
+        return false;
+    };
+    let (sa, sb) = (
+        crate::distance::DistanceShape::new(a, &ma, ca),
+        crate::distance::DistanceShape::new(b, &mb, cb),
+    );
+    let tol = 2.0 * a.record().tolerance.max(b.record().tolerance).max(1e-6);
+    matches!(crate::distance::body_distance(&sa, &sb, tol), Ok(Some(d)) if d.distance <= tol)
 }
 
 /// The union of `bodies` (at least one) in one SMLib call, each body taking part in about
