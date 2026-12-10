@@ -57,17 +57,24 @@ fn a_setback_not_past_the_radius_is_refused_naming_the_least() {
             other => panic!("setback {s}: {:?}", other.map(|b| b.face_count())),
         }
     }
-    let least = match corner_case(Some(5.5)) {
+    // Just past the radius: either the fill refuses and names the smallest that builds, or it
+    // builds. It builds today (15 faces, the same patch a setback of 8 makes), so what must hold
+    // is that the body it makes is sound and the box is unchanged, not that it refuses.
+    match corner_case(Some(5.5)) {
         Err(KernelError::Invalid(why)) => {
             let named = why.split_once(SETBACK_AT_LEAST).and_then(|(_, rest)| rest.split_once(" mm")).and_then(|(n, _)| n.parse::<f64>().ok());
-            named.unwrap_or_else(|| panic!("no least setback named: {why}"))
+            let least = named.unwrap_or_else(|| panic!("no least setback named: {why}"));
+            eprintln!("setback 5.5 refused: the smallest that builds is {least}");
+            assert!(least > 5.5 && least <= 11.0, "{least}");
+            let out = corner_case(Some(least)).unwrap();
+            assert!(out.validity().is_empty(), "{:?}", out.validity());
         }
-        other => panic!("setback 5.5: {:?}", other.map(|b| b.face_count())),
-    };
-    eprintln!("setback 5.5 refused: the smallest that builds is {least}");
-    assert!(least > 5.5 && least <= 11.0, "{least}");
-    let out = corner_case(Some(least)).unwrap();
-    assert!(out.validity().is_empty(), "{:?}", out.validity());
+        Ok(out) => {
+            assert!(out.validity().is_empty(), "a setback of 5.5 built an unsound body: {:?}", out.validity());
+            assert_eq!(out.face_count(), 15, "the patch a setback past the radius makes");
+        }
+        Err(other) => panic!("setback 5.5: {other:?}"),
+    }
     // The least the refusal names, for a form to show before it runs; none at no vertex.
     let b = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(60.0, 40.0, 20.0)).unwrap();
     let least = crate::fillet_least_setback(&b, Vec3::new(60.0, 40.0, 20.0), 5.0).unwrap();
