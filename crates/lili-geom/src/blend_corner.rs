@@ -510,7 +510,7 @@ mod tests {
                 "radii {rs:?}: {} faces, {} unmeshed, volume {}",
                 r.face_count(),
                 r.unmeshed_faces(),
-                measure(&r).map(|m| m.volume).unwrap_or(f64::NAN)
+                vol(&r)
             );
             assert_eq!(r.face_count(), 15, "radii {rs:?}: SMLib's setback corner is 15 faces");
             assert_eq!(r.unmeshed_faces(), 0);
