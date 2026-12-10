@@ -573,23 +573,36 @@ mod tests {
         let f = match fillet_variable(&b, Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0), 2.0, 5.0) {
             Ok(f) => f,
             Err(e) => {
+                // Every end pair on this edge and on a cube's edge, the straight law and the same
+                // line as a cubic through its middle (an interior knot), so the boundary is in
+                // the log rather than guessed at.
                 let (at, start) = (Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0));
-                for (what, r) in [
-                    ("straight 2 to 2", fillet_variable(&b, at, start, 2.0, 2.0)),
-                    ("straight 5 to 5", fillet_variable(&b, at, start, 5.0, 5.0)),
-                    ("straight 2 to 4", fillet_variable(&b, at, start, 2.0, 4.0)),
-                    ("straight 3 to 5", fillet_variable(&b, at, start, 3.0, 5.0)),
-                    ("straight 2 to 5", fillet_variable(&b, at, start, 2.0, 5.0)),
-                    ("straight 5 to 2", fillet_variable(&b, at, start, 5.0, 2.0)),
-                    ("curved 2, 4, 5", fillet_variable_points(&b, at, start, &[(0.0, 2.0), (0.5, 4.0), (1.0, 5.0)], true)),
-                    ("curved 2, 3, 5", fillet_variable_points(&b, at, start, &[(0.0, 2.0), (0.5, 3.0), (1.0, 5.0)], true)),
-                    ("curved 2, 4, 2", fillet_variable_points(&b, at, start, &[(0.0, 2.0), (0.5, 4.0), (1.0, 2.0)], true)),
-                ] {
-                    let answer = match &r {
-                        Ok(body) => format!("built, {} faces", body.face_count()),
-                        Err(e) => format!("{e}"),
-                    };
-                    eprintln!("probe {what}: {answer}");
+                let cube = box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 20.0)).unwrap();
+                let (cat, cstart) = (Vec3::new(10.0, 20.0, 20.0), Vec3::new(0.0, 20.0, 20.0));
+                for (name, body, p, s) in [("box", &b, at, start), ("cube", &cube, cat, cstart)] {
+                    for (r0, r1) in [
+                        (1.0, 2.0),
+                        (2.0, 1.0),
+                        (2.0, 3.0),
+                        (3.0, 2.0),
+                        (2.0, 4.0),
+                        (4.0, 2.0),
+                        (2.0, 5.0),
+                        (5.0, 2.0),
+                        (3.0, 1.0),
+                        (1.0, 3.0),
+                        (1.0, 5.0),
+                        (5.0, 1.0),
+                        (2.0, 2.0),
+                    ] {
+                        let answer = |r: crate::Result<Body>| match r {
+                            Ok(body) => format!("built, {} faces", body.face_count()),
+                            Err(e) => format!("{e}"),
+                        };
+                        let straight = answer(fillet_variable(body, p, s, r0, r1));
+                        let mid = fillet_variable_points(body, p, s, &[(0.0, r0), (0.5, (r0 + r1) / 2.0), (1.0, r1)], true);
+                        eprintln!("{name} {r0} to {r1}: straight {straight}; the same line as a cubic {}", answer(mid));
+                    }
                 }
                 panic!("a variable fillet on a box edge: {e}");
             }
