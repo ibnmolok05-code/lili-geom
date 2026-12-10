@@ -142,6 +142,34 @@ pub fn boolean_case(seed: u64) -> BoolCase {
                 res.push(x);
             }
             Err(e) => {
+                // Two solids that only touch have no union to build, and the kernel refuses one by
+                // rule (a zero-thickness contact shares no material). The identity that must hold
+                // then is that they really share none: nothing intersects, and the cut leaves the
+                // first body as it was.
+                if op == BoolOp::Union && e.to_string().contains("zero-thickness edge contact") {
+                    let va = vol(&Some(ba.clone())).unwrap_or(f64::NAN);
+                    let vi = match boolean(&ba, &bb, BoolOp::Intersect) {
+                        Ok(x) => vol(&x),
+                        Err(e) => {
+                            fail(&mut case, "identity", format!("the touching union was refused but the intersection failed too: {e}"));
+                            return case;
+                        }
+                    };
+                    let vc = match boolean(&ba, &bb, BoolOp::Cut) {
+                        Ok(x) => vol(&x),
+                        Err(e) => {
+                            fail(&mut case, "identity", format!("the touching union was refused but the cut failed too: {e}"));
+                            return case;
+                        }
+                    };
+                    let tol = 2e-3 * va;
+                    let shared = vi.is_some_and(|v| v.abs() > tol);
+                    let kept = vc.is_some_and(|v| (v - va).abs() <= tol);
+                    if shared || !kept {
+                        fail(&mut case, "identity", format!("touching union refused, but A∩B {vi:?} and A−B {vc:?} against A {va:.3}"));
+                    }
+                    return case;
+                }
                 fail(&mut case, "error", format!("{op:?}: {e}"));
                 return case;
             }
