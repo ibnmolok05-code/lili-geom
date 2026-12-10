@@ -441,8 +441,13 @@ mod tests {
             // (tangent propagation).
             let mut rounded = base;
             for edge in bottom {
-                rounded = fillet(&rounded, &crate::tangent_chain(&rounded, &[edge]).unwrap(), 2.0).unwrap();
+                let chain = crate::tangent_chain(&rounded, &[edge]).unwrap();
+                // Which edges a bottom pick carries with it decides whether the vertical edge it
+                // meets is still sharp afterwards, so the chain is in the log.
+                eprintln!("bottom {edge:?}: chain of {} edges", chain.len());
+                rounded = fillet(&rounded, &chain, 2.0).unwrap();
             }
+            eprintln!("after the bottom rounds: {} faces, {} edges", rounded.face_count(), rounded.edge_count());
             for selection in [&picks[..1], &picks[..], &[picks[1], picks[0]][..]] {
                 let chain = crate::tangent_chain(&rounded, selection).unwrap();
                 eprintln!("selection {selection:?}: chain {chain:?}");
