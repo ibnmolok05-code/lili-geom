@@ -106,6 +106,26 @@ fn a_face_touching_its_own_edge_meshes() {
     }
 }
 
+/// A sphere tangent to a box at a point on the box's edge (proptest `commutative`, run
+/// 48472681207): box [10, 17.5, 0] by [20, 10, 15], sphere at (30, 15, 2.5) r 2.5, touching at
+/// (30, 17.5, 2.5). The two share no material, so the union is not a solid. SMLib built one
+/// anyway and its own check refused it ("Bad Vertex Gap ... offset=1.0355339, tolerance=2e-05"),
+/// which says nothing to a caller. Both orders must get the kernel's refusal, and the
+/// intersection must be empty.
+#[test]
+fn a_sphere_tangent_to_a_box_at_a_point_on_its_edge_is_refused() {
+    let a = box_solid(Vec3::new(10.0, 17.5, 0.0), Vec3::new(30.0, 27.5, 15.0)).unwrap();
+    let b = sphere(Vec3::new(30.0, 15.0, 2.5), 2.5).unwrap();
+    for (x, y) in [(&a, &b), (&b, &a)] {
+        let e = boolean(x, y, BoolOp::Union).unwrap_err().to_string();
+        assert!(e.contains("zero-thickness edge contact"), "{e}");
+    }
+    assert!(boolean(&a, &b, BoolOp::Intersect).unwrap().is_none(), "a tangent sphere shares no material");
+    let cut = boolean(&a, &b, BoolOp::Cut).unwrap().unwrap();
+    let (cut, whole) = (crate::measure(&cut).unwrap().volume, crate::measure(&a).unwrap().volume);
+    assert!((cut - whole).abs() <= 1e-9 * whole, "cut {cut} != the box {whole}");
+}
+
 /// The union of #1648: the sphere touches the box's bottom edge at (2.5, 7.5, 17.5).
 #[test]
 fn sphere_touching_a_box_edge_unites_soundly() {

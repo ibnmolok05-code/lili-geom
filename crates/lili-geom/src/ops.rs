@@ -36,7 +36,11 @@ pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Option<Body>> {
                 _ => None,
             });
         }
-        let r = with_operand_roles(a, b, op, combined(a, b, op))?;
+        let made = match combined(a, b, op) {
+            Ok(made) => made,
+            Err(e) => return Err(refused_when_only_touching(a, b, op, e)),
+        };
+        let r = with_operand_roles(a, b, op, Ok(made))?;
         // A union of solids that touch without sharing material (along an edge, at a vertex, at
         // a single point) comes back as one body whose lumps meet, which is not a solid.
         // SMLib's own check refuses that in one order and accepts it in the other, so it is
@@ -130,6 +134,28 @@ fn centred_on(body: &Body) -> Vec3 {
         return Vec3::ZERO;
     }
     Vec3::new((b.min.x + b.max.x) * 0.5, (b.min.y + b.max.y) * 0.5, (b.min.z + b.max.z) * 0.5)
+}
+
+/// A union that fails inside the engine when its operands only touch: SMLib builds a body and its
+/// own check refuses it (a vertex gap of the tangent point), so no result comes back to judge with
+/// [`lumps_meet`]. The operands sharing no material is what makes that a touch rather than a
+/// failure, and the caller gets the same refusal a touching union gets when the engine does return
+/// a body. Anything else keeps the engine's error.
+fn refused_when_only_touching(a: &Body, b: &Body, op: BoolOp, e: KernelError) -> KernelError {
+    if op != BoolOp::Union || apart(a, b).unwrap_or(false) {
+        return e;
+    }
+    let shared = combined(a, b, BoolOp::Intersect).map(|r| match r {
+        None => 0.0,
+        Some(body) => crate::measure(&body).map(|m| m.volume).unwrap_or(f64::INFINITY),
+    });
+    let s = a.size().max(b.size()).max(1.0);
+    match shared {
+        Ok(v) if v <= 1e-9 * s * s * s => KernelError::Invalid(
+            "zero-thickness edge contact: the solids meet without sharing material, which is not a solid".into(),
+        ),
+        _ => e,
+    }
 }
 
 /// Whether the body is several lumps and two of them meet: a zero-thickness contact.
