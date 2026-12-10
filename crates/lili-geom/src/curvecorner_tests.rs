@@ -242,7 +242,21 @@ fn one_then_the_other(first: Vec3, then: Vec3) {
     let chained = |b: &Body, pts: &[Vec3]| crate::tangent_chain(b, pts).unwrap();
     let step = crate::fillet(&body, &chained(&body, &[first]), 2.0).unwrap_or_else(|e| panic!("{first:?}: {e}"));
     let second = chained(&step, &[then]);
-    let after = crate::fillet(&step, &second, 2.0).unwrap_or_else(|e| panic!("{first:?} then {then:?}: {e}"));
+    let after = match crate::fillet(&step, &second, 2.0) {
+        Ok(b) => b,
+        Err(e) => {
+            // The engine refused the chain: what it answers for the pick alone and for the first
+            // two points of the chain, so the boundary is in the log rather than guessed at.
+            let answer = |r: crate::Result<Body>| match r {
+                Ok(b) => format!("built, {} faces", b.face_count()),
+                Err(e) => format!("{e}"),
+            };
+            let alone = answer(crate::fillet(&step, &[then], 2.0));
+            let head = answer(crate::fillet(&step, &second[..second.len().min(2)], 2.0));
+            eprintln!("second round at {then:?}: chain of {} points failed ({e}); the pick alone: {alone}; the first two: {head}", second.len());
+            panic!("{first:?} then {then:?}: {e}");
+        }
+    };
     let v = volume(&after);
     // The part's own edges among the second chain's (points on an edge of the part).
     let mut picks = vec![first, then];

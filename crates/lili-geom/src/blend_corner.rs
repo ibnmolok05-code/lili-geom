@@ -451,6 +451,37 @@ mod tests {
             for selection in [&picks[..1], &picks[..], &[picks[1], picks[0]][..]] {
                 let chain = crate::tangent_chain(&rounded, selection).unwrap();
                 eprintln!("selection {selection:?}: chain {chain:?}");
+                // What sits at the pick and which of it the blend calls smooth: the chain came
+                // back one edge long, so the edge it took is the one to look at.
+                {
+                    let rec = crate::blend::Faces::of(&rounded).unwrap();
+                    let pick = selection[0];
+                    let mut near: Vec<(f64, usize)> = Vec::new();
+                    for (i, e) in rec.rec.edges.iter().enumerate() {
+                        let [a, b] = e.vertices;
+                        if let (Some(pa), Some(pb)) = (rec.point(a), rec.point(b)) {
+                            near.push((pick.dist_to_segment(pa, pb), i));
+                        }
+                    }
+                    near.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    for (d, i) in near.iter().take(5) {
+                        let Some(e) = rec.rec.edges.get(*i) else { continue };
+                        let [a, b] = e.vertices;
+                        let (Some(pa), Some(pb)) = (rec.point(a), rec.point(b)) else { continue };
+                        let smooth = crate::tangent_edge::tangent_all_along(&rec.rec, |_| Some(1.0), *i, crate::smooth_edges::ANGLE)
+                            .unwrap_or(false);
+                        eprintln!(
+                            "edge {i}: {d:.4} from the pick, ({:.3},{:.3},{:.3})..({:.3},{:.3},{:.3}), {} uses, smooth {smooth}",
+                            pa.x,
+                            pa.y,
+                            pa.z,
+                            pb.x,
+                            pb.y,
+                            pb.z,
+                            e.uses.len()
+                        );
+                    }
+                }
                 let result = fillet(&rounded, &chain, 2.0).unwrap_or_else(|e| panic!("selection {selection:?} chain {chain:?}: {e}"));
                 assert!(result.validity().is_empty(), "{:?}", result.validity());
                 assert!((vol(&result) - want).abs() < 1e-6 * want, "{selection:?}: {} vs {want}", vol(&result));
