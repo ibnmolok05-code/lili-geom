@@ -395,3 +395,36 @@ fn point_contact_between_cylinders_at_three_scales() {
         }
     }
 }
+
+/// The shrunk case from `translation_invariant`: a sphere r=2.5 inscribed in a 5 mm box, moved by
+/// 100000. Prints what each step sees (the boxes, the union at the origin, the union far out, and
+/// the union of the far pair moved back), so the next change is decided from numbers.
+#[test]
+fn an_inscribed_sphere_moved_far() {
+    let t = Vec3::new(100000.0, -70000.0, 30000.0);
+    let (a, b) = (Prim::Sph { at: [0.0; 3], r: 2.5 }.body(), Prim::Box { at: [0.0; 3], size: [5.0; 3] }.body());
+    let mv = |x: &Body| transform(x, t, Vec3::ZERO, Vec3::Z, 0.0).expect("translate");
+    let say = |name: &str, x: &Body, y: &Body| {
+        println!(
+            "{name}: sphere exact_bounds={:?} outline={:?} box exact_bounds={:?}",
+            x.exact_bounds().map(|b| (b.min.x, b.max.x)),
+            x.outline_bounds(),
+            y.exact_bounds().map(|b| (b.min.x, b.max.x))
+        );
+        match boolean(x, y, BoolOp::Union) {
+            Ok(None) => println!("{name}: union empty"),
+            Ok(Some(body)) => println!(
+                "{name}: union volume={:.6} faces={} not_sound=[{}]",
+                measure(&body).map(|m| m.volume).unwrap_or(f64::NAN),
+                body.face_count(),
+                body.validity().join("; ")
+            ),
+            Err(e) => println!("{name}: union refused: {e}"),
+        }
+    };
+    say("at origin", &a, &b);
+    let (fa, fb) = (mv(&a), mv(&b));
+    say("moved far", &fa, &fb);
+    let back = |x: &Body| transform(x, -t, Vec3::ZERO, Vec3::Z, 0.0).expect("translate back");
+    say("moved back", &back(&fa), &back(&fb));
+}
