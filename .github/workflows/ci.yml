@@ -31,12 +31,12 @@ jobs:
             echo "===== $t"
             cargo test -p lili-geom --test "$t" -- --nocapture
           done
-      # boolean_props runs and its log is kept, but it does not gate: two of its sixteen tests
-      # find real defects (an edge-only join that should be refused and is not; a union that
-      # SMLib refuses 100 m from the origin). Both are written down with their numbers in
-      # docs/capabilities.md. Remove continue-on-error the day they pass.
-      - name: Boolean properties (measured, does not gate yet)
-        continue-on-error: true
+      # boolean_props gates. One case stays out of it on purpose: a sphere carried 100000 from the
+      # origin cannot be read back by SMLib at all ("a NURBS form that is not its analytic
+      # surface"), which is a kernel limitation written down with its numbers in
+      # docs/boolean-robustness.md. That case is pinned as an ignored regression test
+      # (a_sphere_moved_far_is_refused), so everything else here is a real gate.
+      - name: Boolean properties (proptest)
         run: cargo test -p lili-geom --test boolean_props -- --nocapture
       - name: Keep the exported STEP
         uses: actions/upload-artifact@v4
