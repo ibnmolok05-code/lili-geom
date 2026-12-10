@@ -95,6 +95,39 @@ fn mesh_is_watertight() {
     assert_eq!(open, 0, "every edge must be shared by exactly two triangles");
 }
 
+/// The display mesh as a binary STL, beside the STEP: the two files a program would hand over
+/// for a cube with a hole through it.
+#[test]
+fn mesh_export_stl() {
+    let body = cut();
+    let mesh = body.mesh(&MeshTolerance { chord: 0.05, angle: None }).expect("meshed");
+    let tris = &mesh.triangles;
+    let mut out = Vec::with_capacity(84 + tris.len() * 50);
+    out.extend_from_slice(&[0u8; 80]);
+    out.extend_from_slice(&(tris.len() as u32).to_le_bytes());
+    for t in tris {
+        let (a, b, c) = (&mesh.positions[t[0] as usize], &mesh.positions[t[1] as usize], &mesh.positions[t[2] as usize]);
+        let (ux, uy, uz) = (b.x - a.x, b.y - a.y, b.z - a.z);
+        let (vx, vy, vz) = (c.x - a.x, c.y - a.y, c.z - a.z);
+        let (mut nx, mut ny, mut nz) = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        if len > 0.0 {
+            nx /= len;
+            ny /= len;
+            nz /= len;
+        }
+        for (x, y, z) in [(nx, ny, nz), (a.x, a.y, a.z), (b.x, b.y, b.z), (c.x, c.y, c.z)] {
+            for v in [x, y, z] {
+                out.extend_from_slice(&(v as f32).to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&0u16.to_le_bytes());
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lili-geom-milestone.stl");
+    std::fs::write(&path, &out).expect("write the STL file");
+    println!("stl: triangles={} bytes={} written to {}", tris.len(), out.len(), path.display());
+}
+
 #[test]
 fn step_export() {
     let body = cut();

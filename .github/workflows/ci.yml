@@ -70,9 +70,12 @@ jobs:
       # A measurement, printed into the log, not a gate.
       - name: Building scale (measured)
         run: cargo test -p lili-geom --test bim_scale -- --nocapture
-      - name: Keep the exported STEP
+      - name: Keep the exported STEP and mesh
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lili-geom-milestone-step
-          path: lili-geom-milestone.step
+          name: lili-geom-milestone
+          path: |
+            lili-geom-milestone.step
+            lili-geom-milestone.stl
           if-no-files-found: error
