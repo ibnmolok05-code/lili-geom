@@ -444,7 +444,9 @@ mod tests {
                 rounded = fillet(&rounded, &crate::tangent_chain(&rounded, &[edge]).unwrap(), 2.0).unwrap();
             }
             for selection in [&picks[..1], &picks[..], &[picks[1], picks[0]][..]] {
-                let result = fillet(&rounded, &crate::tangent_chain(&rounded, selection).unwrap(), 2.0).unwrap();
+                let chain = crate::tangent_chain(&rounded, selection).unwrap();
+                eprintln!("selection {selection:?}: chain {chain:?}");
+                let result = fillet(&rounded, &chain, 2.0).unwrap_or_else(|e| panic!("selection {selection:?} chain {chain:?}: {e}"));
                 assert!(result.validity().is_empty(), "{:?}", result.validity());
                 assert!((vol(&result) - want).abs() < 1e-6 * want, "{selection:?}: {} vs {want}", vol(&result));
                 assert_eq!(result.classify_point(Vec3::new(-4.9, 87.1, 10.0)).unwrap(), crate::PointClass::Outside);
@@ -503,8 +505,14 @@ mod tests {
         // The rounds a and b of one radius lie mirrored about the plane x + y = 20 with c: one
         // setback. (2, 2, 3): 3.6155, 3.6155, 4.6485; (2, 3, 4): 4.7745, 5.03975, 6.366 (a, b, c).
         for (rs, sel) in [((2.0, 2.0, 3.0), fillet(&ab, &[c], 3.0)), ((2.0, 3.0, 4.0), fillet_radii(&bx, &[(a, 2.0), (b, 3.0), (c, 4.0)]))] {
-            let r = sel.unwrap();
-            assert_eq!(r.face_count(), 15);
+            let r = sel.unwrap_or_else(|e| panic!("radii {rs:?}: {e}"));
+            eprintln!(
+                "radii {rs:?}: {} faces, {} unmeshed, volume {}",
+                r.face_count(),
+                r.unmeshed_faces(),
+                measure(&r).map(|m| m.volume).unwrap_or(f64::NAN)
+            );
+            assert_eq!(r.face_count(), 15, "radii {rs:?}: SMLib's setback corner is 15 faces");
             assert_eq!(r.unmeshed_faces(), 0);
             assert!(r.validity().is_empty(), "{:?}", r.validity());
             let k = kink(&r);

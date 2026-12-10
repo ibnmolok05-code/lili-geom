@@ -553,7 +553,27 @@ mod tests {
     fn variable_radius_on_a_box_edge() {
         let b = box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 30.0)).unwrap();
         // The edge along y at x = 10, z = 30; radius 2 at y = 0, 5 at y = 20.
-        let f = fillet_variable(&b, Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0), 2.0, 5.0).unwrap();
+        // The engine refuses this round today (status 1001), while the same box takes a variable
+        // fillet whose law is a spline through the same two radii. Record what it answers for the
+        // round in its other forms, so the boundary is in the log rather than guessed at.
+        let f = match fillet_variable(&b, Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0), 2.0, 5.0) {
+            Ok(f) => f,
+            Err(e) => {
+                for (what, r) in [
+                    ("equal radii 2, 2", fillet_variable(&b, Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0), 2.0, 2.0)),
+                    ("reversed 5, 2", fillet_variable(&b, Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 20.0, 30.0), 5.0, 2.0)),
+                    ("constant 2", crate::fillet(&b, &[Vec3::new(10.0, 10.0, 30.0)], 2.0)),
+                    ("spline through 2, 5", fillet_variable_points(&b, Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0), &[(0.0, 2.0), (1.0, 5.0)], true)),
+                ] {
+                    let answer = match &r {
+                        Ok(body) => format!("built, {} faces", body.face_count()),
+                        Err(e) => format!("{e}"),
+                    };
+                    eprintln!("probe {what}: {answer}");
+                }
+                panic!("a variable fillet on a box edge: {e}");
+            }
+        };
         let removed = removed_by_balls(20.0, &|u| 2.0 + 3.0 * u, &open, &[]);
         let v = measure(&f).unwrap().volume;
         assert!(rel(6000.0 - v, removed) < 1e-4, "{} removed vs {removed}", 6000.0 - v);
@@ -582,7 +602,7 @@ mod tests {
     fn variable_radius_with_a_corner_through_a_middle_point() {
         let b = box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 30.0)).unwrap();
         let (at, start) = (Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0));
-        let f = fillet_variable_points(&b, at, start, &[(0.0, 2.0), (0.5, 4.0), (1.0, 2.0)], false).unwrap();
+        let f = fillet_variable_points(&b, at, start, &[(0.0, 2.0), (0.5, 4.0), (1.0, 2.0)], false).unwrap_or_else(|e| panic!("a corner in the law: {e}"));
         let removed = removed_by_balls(20.0, &|u| 4.0 - 4.0 * (u - 0.5).abs(), &open, &[10.0]);
         assert!((removed - 39.541034).abs() < 1e-5, "{removed}");
         let v = measure(&f).unwrap().volume;
