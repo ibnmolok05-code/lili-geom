@@ -375,34 +375,39 @@ mod tests {
             std::fs::write(path, serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
         }
         let expected: Value = serde_json::from_str(include_str!("native/fixtures/box-fillet-v5.json")).unwrap();
-        compare_wire(&expected, &actual);
+        if let Some(diff) = first_wire_difference(&expected, &actual, "$") {
+            eprintln!("the wire record changed at {diff}; this build wrote:\n{}", serde_json::to_string_pretty(&actual).unwrap());
+            panic!("the wire record changed at {diff}");
+        }
     }
 
     fn compare_wire(expected: &Value, actual: &Value) {
-        compare_wire_at(expected, actual, "$");
+        if let Some(diff) = first_wire_difference(expected, actual, "$") {
+            panic!("the wire record changed at {diff}");
+        }
     }
 
-    /// [`compare_wire`], saying where in the record the two first differ: a fixture that has to be
-    /// re-blessed is otherwise a bare number with no place.
-    fn compare_wire_at(expected: &Value, actual: &Value, at: &str) {
+    /// Where two wire records first differ, as a JSON path and the two values there, or `None` when
+    /// they agree: a fixture that has to be re-blessed is otherwise a bare number with no place.
+    fn first_wire_difference(expected: &Value, actual: &Value, at: &str) -> Option<String> {
         match (expected, actual) {
             (Value::Number(a), Value::Number(b)) if a.is_f64() && b.is_f64() => {
                 let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
-                assert!((a - b).abs() <= 1e-10 * a.abs().max(1.), "wire number changed at {at}: {a} vs {b}");
+                ((a - b).abs() > 1e-10 * a.abs().max(1.)).then(|| format!("{at}: {a} vs {b}"))
             }
             (Value::Array(a), Value::Array(b)) => {
-                assert_eq!(a.len(), b.len(), "wire array length changed at {at}: {} vs {}", a.len(), b.len());
-                for (i, (a, b)) in a.iter().zip(b).enumerate() {
-                    compare_wire_at(a, b, &format!("{at}[{i}]"));
+                if a.len() != b.len() {
+                    return Some(format!("{at}: {} entries vs {}", a.len(), b.len()));
                 }
+                a.iter().zip(b).enumerate().find_map(|(i, (a, b))| first_wire_difference(a, b, &format!("{at}[{i}]")))
             }
             (Value::Object(a), Value::Object(b)) => {
-                assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>(), "wire keys changed at {at}");
-                for (key, a) in a {
-                    compare_wire_at(a, &b[key], &format!("{at}.{key}"));
+                if a.keys().ne(b.keys()) {
+                    return Some(format!("{at}: keys {:?} vs {:?}", a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>()));
                 }
+                a.iter().find_map(|(key, a)| first_wire_difference(a, &b[key], &format!("{at}.{key}")))
             }
-            _ => assert_eq!(expected, actual, "wire value changed at {at}"),
+            _ => (expected != actual).then(|| format!("{at}: {expected} vs {actual}")),
         }
     }
 

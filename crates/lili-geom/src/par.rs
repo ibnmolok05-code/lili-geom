@@ -190,12 +190,14 @@ mod tests {
         }
     }
 
-    /// `depth` frames of recursion, each holding 64 KiB on the stack, summing their depths: 80 is
-    /// 5 MiB, past the 2 MiB Rust gives a thread and within the kernel's 8 MiB.
-    fn deep(depth: u8) -> u64 {
-        let frame = std::hint::black_box([depth; 64 * 1024]);
-        let here = u64::from(frame[usize::from(depth)]);
-        if depth == 0 { here } else { here + deep(depth - 1) }
+    /// `depth` frames of recursion, each holding 4 KiB on the stack, summing their depths and
+    /// reporting the lowest address they reached. The caller's own address minus that is the stack
+    /// the recursion really used, whatever a debug frame adds on top: more than the 2 MiB Rust gives
+    /// a thread and well within the kernel's 8 MiB.
+    fn deep(depth: u32) -> (u64, usize) {
+        let frame = std::hint::black_box([0u8; 4 * 1024]);
+        let here = frame.as_ptr() as usize;
+        if depth == 0 { (0, here) } else { let (sum, low) = deep(depth - 1); (sum + u64::from(depth), low.min(here)) }
     }
 
     /// Kernel work recurses as deep as sketcore's algorithms do on every thread the kernel runs
@@ -203,13 +205,21 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn kernel_threads_have_the_kernels_stack() {
-        let want: u64 = (0..=80).sum();
-        let on_thread = kernel_thread("deep").spawn(|| deep(80)).unwrap().join().unwrap();
-        assert_eq!(on_thread, want);
-        let items = [80u8; 16];
-        let on_pool = kernel_thread("deep-pool").spawn(move || map("deep", &items, true, |&d| Ok(deep(d)))).unwrap().join().unwrap();
+        const DEPTH: u32 = 1024;
+        let want: u64 = (0..=u64::from(DEPTH)).sum();
+        let on_thread = kernel_thread("deep").spawn(|| {
+            let mut top = 0u8;
+            let top = std::ptr::addr_of_mut!(top) as usize;
+            let (sum, low) = deep(DEPTH);
+            (sum, top - low)
+        }).unwrap().join().unwrap();
+        assert_eq!(on_thread.0, want);
+        eprintln!("a kernel thread held {} bytes of stack", on_thread.1);
+        assert!(on_thread.1 > 2 << 20, "a kernel thread must hold more than the 2 MiB Rust gives a thread: it held {} bytes", on_thread.1);
+        let items = [DEPTH; 16];
+        let on_pool = kernel_thread("deep-pool").spawn(move || map("deep", &items, true, |&d| Ok(deep(d).0))).unwrap().join().unwrap();
         assert!(on_pool.iter().all(|r| r.as_ref().ok() == Some(&want)), "{on_pool:?}");
-        let on_helpers = kernel_thread("deep-helpers").spawn(move || map_on_threads(&items, 8, |&d| deep(d))).unwrap().join().unwrap();
+        let on_helpers = kernel_thread("deep-helpers").spawn(move || map_on_threads(&items, 8, |&d| deep(d).0)).unwrap().join().unwrap();
         assert!(on_helpers.iter().all(|r| *r == Some(want)), "{on_helpers:?}");
     }
 
