@@ -414,8 +414,11 @@ mod tests {
     }
 
     /// A 40 x 80 x 27 box (and the same shelled 1 mm, open at the top) with its bottom edges
-    /// rounded R2 as four separate fillets (mitred at the bottom corners), then one vertical
-    /// edge R2: the same solid whichever of its picks comes first. Horizontal sections: below
+    /// rounded R2 together (mitred at the bottom corners), then one vertical edge R2: the same
+    /// solid whichever of its picks comes first. Rounding the bottom edges one at a time with
+    /// tangent propagation does not give that solid: each pick's chain follows the round before
+    /// it onto the next edge (1, 3, 3, 5 edges), which is logged here and not asserted.
+    /// Horizontal sections: below
     /// z = r above the bottom, s up, the rectangle moved in by d = r − ρ, ρ = √(r² − (r − s)²),
     /// with the rounded corner a quarter disc of radius ρ less than its square (the sphere octant
     /// where the three rounds meet); above, the rectangle less that corner at r. With
@@ -437,17 +440,28 @@ mod tests {
         // using the reported picks, with and without the open cavity visible in the screenshot.
         let picks = [Vec3::new(-5.0, 87.2, 12.5), Vec3::new(-4.283446394180081, 86.48344639418008, -1.5001085324947512)];
         for (base, want) in [(b.clone(), solid), (crate::shell(&b, &[Vec3::new(15.0, 47.2, 25.0)], 1.0).unwrap(), solid - cavity)] {
-            // Each fillet with its tangent chain, as the Fillet feature asks for it by default
-            // (tangent propagation).
-            let mut rounded = base;
+            // One at a time with its tangent chain, as the Fillet feature asks for it by default
+            // (tangent propagation): each pick's chain follows the round the one before it made
+            // onto the next edge (1, 3, 3, 5 edges on the box), so this is not four mitred rounds
+            // and it leaves no sharp vertical edge to round. Measured and logged, not asserted.
+            let mut one_at_a_time = base.clone();
             for edge in bottom {
-                let chain = crate::tangent_chain(&rounded, &[edge]).unwrap();
-                // Which edges a bottom pick carries with it decides whether the vertical edge it
-                // meets is still sharp afterwards, so the chain is in the log.
-                eprintln!("bottom {edge:?}: chain of {} edges", chain.len());
-                rounded = fillet(&rounded, &chain, 2.0).unwrap();
+                let chain = crate::tangent_chain(&one_at_a_time, &[edge]).unwrap();
+                eprintln!("one at a time, bottom {edge:?}: chain of {} edges", chain.len());
+                match fillet(&one_at_a_time, &chain, 2.0) {
+                    Ok(b) => one_at_a_time = b,
+                    Err(e) => {
+                        eprintln!("one at a time, bottom {edge:?}: {e}");
+                        break;
+                    }
+                }
             }
-            eprintln!("after the bottom rounds: {} faces, {} edges", rounded.face_count(), rounded.edge_count());
+            eprintln!("one at a time: {} faces, {} edges", one_at_a_time.face_count(), one_at_a_time.edge_count());
+            // The four bottom edges together, mitred at the corners, as the sibling issue1557 test
+            // rounds them: the box's bottom edges are square to each other, so one blend turns
+            // them all and the vertical edge it meets is still sharp.
+            let rounded = fillet(&base, &bottom, 2.0).unwrap();
+            eprintln!("bottom rounds together: {} faces, {} edges", rounded.face_count(), rounded.edge_count());
             for selection in [&picks[..1], &picks[..], &[picks[1], picks[0]][..]] {
                 let chain = crate::tangent_chain(&rounded, selection).unwrap();
                 eprintln!("selection {selection:?}: chain {chain:?}");
