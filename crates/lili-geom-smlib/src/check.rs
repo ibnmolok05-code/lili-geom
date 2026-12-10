@@ -131,4 +131,59 @@ mod tests {
             }
         }
     }
+
+    /// The same far sphere, with its NURBS form rebuilt from a sphere at the origin and moved to the
+    /// face's centre. The record insists on a form for a curved analytic face, so the question is
+    /// whether the form can be made exact instead of dropped: this prints how far the exported net
+    /// is from the rebuilt one, and whether SMLib then takes the body at 100000.
+    #[test]
+    fn a_far_sphere_with_a_net_built_at_the_origin() {
+        use sketcore_record::brep::Surface as S;
+        let r = 2.5;
+        let centre = [100000.0, -70000.0, 30000.0];
+        let canonical = Brep::make_sphere([0.0; 3], r).unwrap().to_native_ordered().unwrap().0;
+        let net = canonical.faces[0].nurbs.clone();
+        let mut far = Brep::make_sphere(centre, r).unwrap().to_native_ordered().unwrap().0;
+        let mut replaced = 0;
+        let mut worst: f64 = 0.0;
+        for f in &mut far.faces {
+            match (&net, &mut f.nurbs) {
+                (Some(S::RationalSpline { homogeneous: src, .. }), Some(S::RationalSpline { homogeneous: dst, .. })) => {
+                    for (srow, drow) in src.iter().zip(dst.iter()) {
+                        for (s, d) in srow.iter().zip(drow.iter()) {
+                            let want = [s[0] + s[3] * centre[0], s[1] + s[3] * centre[1], s[2] + s[3] * centre[2]];
+                            let dev = ((want[0] - d[0]).powi(2) + (want[1] - d[1]).powi(2) + (want[2] - d[2]).powi(2)).sqrt();
+                            worst = worst.max(dev);
+                        }
+                    }
+                    *dst = src
+                        .iter()
+                        .map(|row| {
+                            row.iter()
+                                .map(|h| [h[0] + h[3] * centre[0], h[1] + h[3] * centre[1], h[2] + h[3] * centre[2], h[3]])
+                                .collect()
+                        })
+                        .collect();
+                    replaced += 1;
+                }
+                (Some(S::Spline { points: src, .. }), Some(S::Spline { points: dst, .. })) => {
+                    for (srow, drow) in src.iter().zip(dst.iter()) {
+                        for (s, d) in srow.iter().zip(drow.iter()) {
+                            let want = [s[0] + centre[0], s[1] + centre[1], s[2] + centre[2]];
+                            let dev = ((want[0] - d[0]).powi(2) + (want[1] - d[1]).powi(2) + (want[2] - d[2]).powi(2)).sqrt();
+                            worst = worst.max(dev);
+                        }
+                    }
+                    *dst = src.iter().map(|row| row.iter().map(|p| [p[0] + centre[0], p[1] + centre[1], p[2] + centre[2]]).collect()).collect();
+                    replaced += 1;
+                }
+                _ => {}
+            }
+        }
+        println!("far sphere r={r} at {centre:?}: faces={} replaced={replaced} exported_vs_rebuilt_mm={worst:.3e}", far.faces.len());
+        match Brep::from_record(&far, true) {
+            Ok(b) => println!("  origin net: imported, valid={:?}, volume={:?}", b.check(CheckLevel::All).map(|r| r.is_valid()), b.volume(1e-9)),
+            Err(e) => println!("  origin net: refused: {e}"),
+        }
+    }
 }
