@@ -79,3 +79,14 @@ jobs:
             lili-geom-milestone.step
             lili-geom-milestone.stl
           if-no-files-found: error
+
+  # The .lilim crate's own tests: the container, the manifest, the semantics, the refusal list of
+  # section 7 and the keep rule of section 5.1, one test per rule. It needs no engine, so it is its
+  # own job and finishes in seconds instead of waiting behind the kernel's hour.
+  lili-doc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: The .lilim crate's tests
+        run: cargo test -p lili-doc
