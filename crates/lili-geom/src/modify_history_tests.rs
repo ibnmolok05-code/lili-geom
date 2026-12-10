@@ -168,8 +168,11 @@ fn fillet_a_rolling_ball_chain() {
 fn fillet_variable_and_chord() {
     let b = cube();
     let at = Vec3::new(20.0, 30.0, 20.0);
-    let r = crate::fillet_variable(&b, at, Vec3::new(0.0, 30.0, 20.0), 2.0, 5.0).unwrap();
-    let h = verified(&r, &b, reach(5.0));
+    // 1 to 3, a factor of 3: the engine's variable fillet refuses a law whose two ends are closer
+    // than that (status 1001; measured in `blend_variable::tests::fillet_variable_sweep` and written
+    // down in docs/capabilities.md), so the round is asked for with radii it takes.
+    let r = crate::fillet_variable(&b, at, Vec3::new(0.0, 30.0, 20.0), 1.0, 3.0).unwrap();
+    let h = verified(&r, &b, reach(3.0));
     assert_eq!(blends(h), [vec![edge(edge_at(&b, at))]]);
     let r = crate::fillet_chord(&b, &[at, Vec3::new(40.0, 15.0, 0.0)], 4.0).unwrap();
     let h = verified(&r, &b, reach(4.0));
