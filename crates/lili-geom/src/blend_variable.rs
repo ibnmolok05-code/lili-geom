@@ -65,9 +65,23 @@ pub struct RadiusSpline {
 
 impl RadiusSpline {
     /// Through (position, radius) points sorted by position from 0 to 1: straight between them,
-    /// or `smooth` (cubic pieces with Catmull-Rom slopes, C¹ through every point).
+    /// or `smooth` (cubic pieces with Catmull-Rom slopes, C¹ through every point). A law that runs
+    /// from one positive radius to another comes back as the same straight law written as a cubic,
+    /// which is the form the engine builds (see below).
     pub fn through(pts: &[(f64, f64)], smooth: bool) -> RadiusSpline {
         if !smooth || pts.len() < 3 {
+            // A law that varies between two positive radii is built by the engine as a cubic and
+            // refused as a degree-1 spline (status 1001), so the same straight law goes as a
+            // cubic whose control polygon is the line: the Bezier control radii r0, r0 + d/3,
+            // r0 + 2d/3, r1 give exactly r0 + d u on the span, the radius the degree-1 law had.
+            // A law with a zero end keeps its degree-1 form, which the engine's cone solver takes.
+            if pts.len() == 2 && pts[0].1 > 0.0 && pts[1].1 > 0.0 && pts[0].1 != pts[1].1 {
+                let (r0, r1) = (pts[0].1, pts[1].1);
+                let d = (r1 - r0) / 3.0;
+                let mut knots = vec![0.0; 4];
+                knots.extend([1.0; 4]);
+                return RadiusSpline { degree: 3, knots, radii: vec![r0, r0 + d, r0 + 2.0 * d, r1] };
+            }
             let mut knots = vec![0.0];
             knots.extend(pts.iter().map(|p| p.0));
             knots.push(1.0);
