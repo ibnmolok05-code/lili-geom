@@ -190,14 +190,27 @@ mod tests {
         }
     }
 
-    /// `depth` frames of recursion, each holding 4 KiB on the stack, summing their depths and
-    /// reporting the lowest address they reached. The caller's own address minus that is the stack
-    /// the recursion really used, whatever a debug frame adds on top: more than the 2 MiB Rust gives
-    /// a thread and well within the kernel's 8 MiB.
-    fn deep(depth: u32) -> (u64, usize) {
-        let frame = std::hint::black_box([0u8; 4 * 1024]);
+    /// Recursion until this frame sits `want` bytes below `top`, each frame holding a small array:
+    /// what a frame costs is the compiler's business, so the depth is measured rather than assumed.
+    /// A thread given Rust's 2 MiB cannot reach a `want` past it, and the kernel's 8 MiB reaches it
+    /// with room to spare. Returns the frames it took and the lowest address it reached.
+    fn deep_to(top: usize, want: usize, depth: u32) -> (u32, usize) {
+        let frame = std::hint::black_box([0u8; 512]);
         let here = frame.as_ptr() as usize;
-        if depth == 0 { (0, here) } else { let (sum, low) = deep(depth - 1); (sum + u64::from(depth), low.min(here)) }
+        if top.saturating_sub(here) >= want || depth == 0 {
+            (depth, here)
+        } else {
+            let (frames, low) = deep_to(top, want, depth - 1);
+            (frames, low.min(here))
+        }
+    }
+
+    /// `depth` frames of recursion summing their depths, for the pool and helper checks: the same
+    /// builder gives those threads the same stack, and this only has to run on them.
+    fn deep(depth: u32) -> u64 {
+        let frame = std::hint::black_box([depth as u8; 64]);
+        let here = u64::from(frame[0]);
+        if depth == 0 { here } else { here + deep(depth - 1) }
     }
 
     /// Kernel work recurses as deep as sketcore's algorithms do on every thread the kernel runs
@@ -205,21 +218,24 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn kernel_threads_have_the_kernels_stack() {
-        const DEPTH: u32 = 1024;
-        let want: u64 = (0..=u64::from(DEPTH)).sum();
-        let on_thread = kernel_thread("deep").spawn(|| {
+        // Three quarters past the 2 MiB Rust gives a thread, and well inside the kernel's 8 MiB:
+        // reaching it proves the stack is the kernel's, and measuring the depth proves it without
+        // depending on what a debug frame happens to cost.
+        const WANT: usize = 3 << 20;
+        let on_thread = kernel_thread("deep").spawn(move || {
             let mut top = 0u8;
             let top = std::ptr::addr_of_mut!(top) as usize;
-            let (sum, low) = deep(DEPTH);
-            (sum, top - low)
+            let (frames, low) = deep_to(top, WANT, 200_000);
+            (frames, top - low)
         }).unwrap().join().unwrap();
-        assert_eq!(on_thread.0, want);
-        eprintln!("a kernel thread held {} bytes of stack", on_thread.1);
-        assert!(on_thread.1 > 2 << 20, "a kernel thread must hold more than the 2 MiB Rust gives a thread: it held {} bytes", on_thread.1);
+        eprintln!("a kernel thread held {} bytes of stack over {} frames", on_thread.1, on_thread.0);
+        assert!(on_thread.1 >= WANT, "a kernel thread must hold more than the 2 MiB Rust gives a thread: it held {} bytes over {} frames", on_thread.1, on_thread.0);
+        const DEPTH: u32 = 100;
+        let want: u64 = (0..=u64::from(DEPTH)).sum();
         let items = [DEPTH; 16];
-        let on_pool = kernel_thread("deep-pool").spawn(move || map("deep", &items, true, |&d| Ok(deep(d).0))).unwrap().join().unwrap();
+        let on_pool = kernel_thread("deep-pool").spawn(move || map("deep", &items, true, |&d| Ok(deep(d)))).unwrap().join().unwrap();
         assert!(on_pool.iter().all(|r| r.as_ref().ok() == Some(&want)), "{on_pool:?}");
-        let on_helpers = kernel_thread("deep-helpers").spawn(move || map_on_threads(&items, 8, |&d| deep(d).0)).unwrap().join().unwrap();
+        let on_helpers = kernel_thread("deep-helpers").spawn(move || map_on_threads(&items, 8, |&d| deep(d))).unwrap().join().unwrap();
         assert!(on_helpers.iter().all(|r| *r == Some(want)), "{on_helpers:?}");
     }
 

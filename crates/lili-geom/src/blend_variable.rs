@@ -68,6 +68,19 @@ impl RadiusSpline {
     /// or `smooth` (cubic pieces with Catmull-Rom slopes, C¹ through every point).
     pub fn through(pts: &[(f64, f64)], smooth: bool) -> RadiusSpline {
         if !smooth || pts.len() < 3 {
+            // Two radii over the whole edge: the straight law, as a clamped cubic. A degree-1 law
+            // of two control radii is the same curve, but SMLib's variable blend refuses it (status
+            // 1001) wherever the two radii differ; a cubic whose control radii lie evenly on the
+            // line is that line exactly, and the blend builds it.
+            if pts.len() == 2 && pts[0].0 == 0.0 && pts[1].0 == 1.0 {
+                let (r0, r1) = (pts[0].1, pts[1].1);
+                let step = (r1 - r0) / 3.0;
+                return RadiusSpline {
+                    degree: 3,
+                    knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+                    radii: vec![r0, r0 + step, r0 + 2.0 * step, r1],
+                };
+            }
             let mut knots = vec![0.0];
             knots.extend(pts.iter().map(|p| p.0));
             knots.push(1.0);
@@ -564,6 +577,7 @@ mod tests {
                     ("reversed 5, 2", fillet_variable(&b, Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 20.0, 30.0), 5.0, 2.0)),
                     ("constant 2", crate::fillet(&b, &[Vec3::new(10.0, 10.0, 30.0)], 2.0)),
                     ("spline through 2, 5", fillet_variable_points(&b, Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0), &[(0.0, 2.0), (1.0, 5.0)], true)),
+                    ("cubic through 2, 3.5, 5", fillet_variable_points(&b, Vec3::new(10.0, 10.0, 30.0), Vec3::new(10.0, 0.0, 30.0), &[(0.0, 2.0), (0.5, 3.5), (1.0, 5.0)], true)),
                 ] {
                     let answer = match &r {
                         Ok(body) => format!("built, {} faces", body.face_count()),
