@@ -379,24 +379,30 @@ mod tests {
     }
 
     fn compare_wire(expected: &Value, actual: &Value) {
+        compare_wire_at(expected, actual, "$");
+    }
+
+    /// [`compare_wire`], saying where in the record the two first differ: a fixture that has to be
+    /// re-blessed is otherwise a bare number with no place.
+    fn compare_wire_at(expected: &Value, actual: &Value, at: &str) {
         match (expected, actual) {
             (Value::Number(a), Value::Number(b)) if a.is_f64() && b.is_f64() => {
                 let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
-                assert!((a - b).abs() <= 1e-10 * a.abs().max(1.), "wire number changed: {a} vs {b}");
+                assert!((a - b).abs() <= 1e-10 * a.abs().max(1.), "wire number changed at {at}: {a} vs {b}");
             }
             (Value::Array(a), Value::Array(b)) => {
-                assert_eq!(a.len(), b.len());
-                for (a, b) in a.iter().zip(b) {
-                    compare_wire(a, b);
+                assert_eq!(a.len(), b.len(), "wire array length changed at {at}: {} vs {}", a.len(), b.len());
+                for (i, (a, b)) in a.iter().zip(b).enumerate() {
+                    compare_wire_at(a, b, &format!("{at}[{i}]"));
                 }
             }
             (Value::Object(a), Value::Object(b)) => {
-                assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
+                assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>(), "wire keys changed at {at}");
                 for (key, a) in a {
-                    compare_wire(a, &b[key]);
+                    compare_wire_at(a, &b[key], &format!("{at}.{key}"));
                 }
             }
-            _ => assert_eq!(expected, actual),
+            _ => assert_eq!(expected, actual, "wire value changed at {at}"),
         }
     }
 
