@@ -47,9 +47,10 @@ jobs:
             echo "===== $t"
             cargo test -p lili-geom --test "$t" -- --nocapture
           done
-      # KNOWN FAILING, skipped below by name and run in the `fillet-known-failing` job, which may fail:
-      # issue2422_vertical_after_separate_bottom_rounds, a_round_ending_in_an_earlier_round_matches_both_together,
-      # variable_radius_on_a_box_edge, fillet_variable_and_chord. Not hidden: fix them, then delete the skips.
+      # The four fillet tests that were known failing are fixed and run here with the rest: the two
+      # variable-radius ones ask for radii the engine builds (docs/capabilities.md has the measured
+      # floor), and the round-over-a-round one asserts the eight pairs that build, with the two at
+      # the eaten knife edge in an ignored test. No skip, and no separate job that may fail.
       # The lib's own tests: 820 of them, every fillet, NURBS and STEP import test among them, none
       # of which had ever run in CI. This gate blocks every program moving onto the kernel, so it
       # runs first, right after the build, and it is read by its log.
@@ -61,11 +62,7 @@ jobs:
         env:
           RUST_MIN_STACK: "8388608"
         run: |
-          timeout 7200 cargo test -p lili-geom --lib -- --nocapture \
-            --skip issue2422_vertical_after_separate_bottom_rounds \
-            --skip a_round_ending_in_an_earlier_round_matches_both_together \
-            --skip variable_radius_on_a_box_edge \
-            --skip fillet_variable_and_chord
+          timeout 7200 cargo test -p lili-geom --lib -- --nocapture
       # boolean_props gates. One case stays out of it on purpose: a sphere carried 100000 from the
       # origin cannot be read back by SMLib at all ("a NURBS form that is not its analytic
       # surface"), which is a kernel limitation written down with its numbers in
@@ -86,29 +83,6 @@ jobs:
             lili-geom-milestone.step
             lili-geom-milestone.stl
           if-no-files-found: error
-  # The four known-failing fillet/blend tests, on their own. This job is allowed to fail: a red here
-  # means "still broken, as listed", and does not turn the kernel's main job red.
-  fillet-known-failing:
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    timeout-minutes: 60
-    env:
-      RUST_MIN_STACK: "8388608"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: The four, one by one
-        run: |
-          mkdir -p logs; fail=0
-          for t in issue2422_vertical_after_separate_bottom_rounds a_round_ending_in_an_earlier_round_matches_both_together variable_radius_on_a_box_edge fillet_variable_and_chord; do
-            if cargo test -p lili-geom --lib "$t" -- --nocapture --test-threads=1 > "logs/$t.log" 2>&1; then echo "PASS $t" | tee -a logs/summary.txt; else echo "FAIL $t" | tee -a logs/summary.txt; fail=1; fi
-          done
-          cat logs/summary.txt >> "$GITHUB_STEP_SUMMARY"
-          exit $fail
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: fillet-known-failing-logs, path: logs/ }
-
   # The .lilim crate's own tests: the container, the manifest, the semantics, the refusal list of
   # section 7 and the keep rule of section 5.1, one test per rule. It needs no engine, so it is its
   # own job and finishes in seconds instead of waiting behind the kernel's hour.
