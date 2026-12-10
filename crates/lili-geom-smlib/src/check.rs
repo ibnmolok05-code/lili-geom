@@ -136,7 +136,7 @@ mod tests {
     /// the origin, translated by `centre` in homogeneous coordinates: the body, the largest
     /// deviation (mm) of a rebuilt control point from the one it replaced, and how many faces it
     /// rebuilt.
-    fn net_rebuilt_at_the_origin(centre: [f64; 3], r: f64) -> (Brep, f64, usize) {
+    fn net_rebuilt_at_the_origin(centre: [f64; 3], r: f64) -> (sketcore_record::brep::Brep, f64, usize) {
         use sketcore_record::brep::Surface as S;
         let canonical = Brep::make_sphere([0.0; 3], r).unwrap().to_native_ordered().unwrap().0;
         let net = canonical.faces[0].nurbs.clone();
