@@ -42,6 +42,10 @@ jobs:
       # (a_sphere_moved_far_is_refused), so everything else here is a real gate.
       - name: Boolean properties (proptest)
         run: cargo test -p lili-geom --test boolean_props -- --nocapture
+      # What a building-scale model costs: triangles, time and memory per element and for a batch.
+      # A measurement, printed into the log, not a gate.
+      - name: Building scale (measured)
+        run: cargo test -p lili-geom --test bim_scale -- --nocapture
       - name: Keep the exported STEP
         uses: actions/upload-artifact@v4
         with:
