@@ -1331,7 +1331,15 @@ fn law_has_corner(degree: usize, knots: &[f64], radii: &[f64]) -> bool {
 /// `law_along`: the radius law along `e`, the B-spline with the radius as its x and its own
 /// parameter as its y (control points at the Greville abscissae), reversed when `start` is
 /// nearer the end of the edge's interval than its start. `None` where the capi's is null.
-fn law_along(k: &Kernel, b: &Brep, e: EdgeId, start: [f64; 3], degree: usize, knots: &[f64], radii: &[f64]) -> sketcore::Result<Option<FilletLaw>> {
+fn law_along(
+    k: &Kernel,
+    b: &Brep,
+    e: EdgeId,
+    start: [f64; 3],
+    degree: usize,
+    knots: &[f64],
+    radii: &[f64],
+) -> sketcore::Result<Option<(FilletLaw, f64)>> {
     let edge = b.edge(e)?;
     let Some(curve) = edge.curve.as_ref() else { return Ok(None) };
     let ivl = edge.interval;
@@ -1370,8 +1378,12 @@ fn law_along(k: &Kernel, b: &Brep, e: EdgeId, start: [f64; 3], degree: usize, kn
         trim: None,
     };
     let Some(c) = answer(BSplineCurve::create_canonical(&data))? else { return Ok(None) };
+    // The radius where the law starts, which is the size the engine wants for a variable round
+    // (`prepare_variable_radius_edges`: `smlib_fillet_variable`'s). A clamped law's first control
+    // point is its value at 0.
+    let start_radius = cps.first().map_or(0.0, |c| c.x);
     // The law's map is the whole curve, 0 to 1 (`FilletLaw::new`'s).
-    Ok(Some(FilletLaw::new(FilletLawKind::BSpline { law_curve: c, extended_law: None })))
+    Ok(Some((FilletLaw::new(FilletLawKind::BSpline { law_curve: c, extended_law: None }), start_radius)))
 }
 
 /// `smlib_fillet_variable`: the one edge nearest `point` rounded with the radius law of
@@ -1397,7 +1409,7 @@ pub(crate) fn fillet_variable(
             Err(m) => return Ok(Err(edge_miss(m))),
         };
         let [e] = picked[..] else { return Ok(Err(Error::NoMatch { point: 0 })) };
-        let Some(law) = law_along(k, &w, e, start, degree, knots, radii)? else {
+        let Some((law, start_radius)) = law_along(k, &w, e, start, degree, knots, radii)? else {
             return Ok(Err(Error::Status(INVALID_INPUT)));
         };
         // A law with a corner splits the round's face there (`SplitFilletFacesAtRadiusCorners`,
@@ -1410,8 +1422,11 @@ pub(crate) fn fillet_variable(
         // -r r'/|c'| from its great circle. A law whose balls fold over one another is refused
         // (`NoRoomReason::BallsFold`), [`Error::NoRoom`].
         let solid_in = brep_p2::is_manifold_solid(&w)?;
-        let (r0, r1) = (radii.first().copied().unwrap_or(0.0), radii.last().copied().unwrap_or(0.0));
-        Ok(match blend_edges(k, &mut w, &[e], &[r0.max(r1)], Section::Round(Turn::Mitre), Some(law), &[], None)? {
+        // The size a variable round is given is the radius where it starts, not the largest the law
+        // reaches: `prepare_variable_radius_edges` passes it as `smlib_fillet_variable`'s size, and
+        // handing it the largest refused a law running 2 to 5 with the engine's status 1001 while
+        // the same law peaked at 4 and built.
+        Ok(match blend_edges(k, &mut w, &[e], &[start_radius], Section::Round(Turn::Mitre), Some(law), &[], None)? {
             Ok(()) => finish(w, solid_in)?,
             Err(Ok(_)) => Err(Error::Unsupported),
             Err(Err(e)) => Err(e),
