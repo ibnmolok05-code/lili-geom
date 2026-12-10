@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use sketcore_record::Vec3;
+use sketcore_record::brep::Surface;
 use sketcore_record::brep::part;
 use lili_geom_core::brep::placement::Rigid;
 use lili_geom_core::prelude::*;
@@ -75,21 +76,60 @@ fn local_frame(a: &Body, b: &Body) -> Result<Option<Vec3>> {
     if a.is_mesh() || b.is_mesh() {
         return Ok(None);
     }
-    // The exact box comes from the engine, which cannot read a body far out (a sphere 100 m from
-    // the origin fails its surface check). That is the case the frame exists for, so when the
-    // exact box is unavailable the frame is taken from the outline box instead: it is built from
-    // the record alone, and a centre a little off still centres the operands.
-    let bounds = |x: &Body| x.exact_bounds().unwrap_or_else(|_| x.outline_bounds());
-    let (ba, bb) = (bounds(a), bounds(b));
-    if ba.is_empty() || bb.is_empty() {
-        return Ok(None);
-    }
-    let c = Vec3::new(
-        (ba.min.x.min(bb.min.x) + ba.max.x.max(bb.max.x)) * 0.5,
-        (ba.min.y.min(bb.min.y) + ba.max.y.max(bb.max.y)) * 0.5,
-        (ba.min.z.min(bb.min.z) + ba.max.z.max(bb.max.z)) * 0.5,
-    );
+    let (ea, eb) = (a.exact_bounds(), b.exact_bounds());
+    let c = match (&ea, &eb) {
+        // A body the engine cannot read has to land exactly on the origin: its own surface check
+        // refuses it anywhere else, even half its radius away (measured: a sphere r=2.5 moved by
+        // 100000 is refused at an offset of 1.25 mm and accepted at 0). So the frame is centred on
+        // that body, from its record alone, rather than between the two operands.
+        (Err(_), _) => centred_on(a),
+        (_, Err(_)) => centred_on(b),
+        (Ok(ba), Ok(bb)) => {
+            if ba.is_empty() || bb.is_empty() {
+                return Ok(None);
+            }
+            Vec3::new(
+                (ba.min.x.min(bb.min.x) + ba.max.x.max(bb.max.x)) * 0.5,
+                (ba.min.y.min(bb.min.y) + ba.max.y.max(bb.max.y)) * 0.5,
+                (ba.min.z.min(bb.min.z) + ba.max.z.max(bb.max.z)) * 0.5,
+            )
+        }
+    };
     Ok((c.x.abs().max(c.y.abs()).max(c.z.abs()) > LOCAL_FRAME_ABOVE).then_some(c))
+}
+
+/// The centre of a body the engine cannot read, worked out from its record: the mean of its
+/// analytic surfaces' frame origins (a sphere's centre, a cylinder's axis origin) when it has any,
+/// else the middle of its outline box. A frame centre a little off is usually enough, but a
+/// sphere's outline box is a half great circle and its middle is half a radius out, which the
+/// engine's surface check does notice.
+fn centred_on(body: &Body) -> Vec3 {
+    let (mut sx, mut sy, mut sz, mut n) = (0.0, 0.0, 0.0, 0usize);
+    for f in &body.record().faces {
+        let origin: Option<[f64; 3]> = match &f.surface {
+            Surface::Plane { origin, .. } | Surface::PlaneThrough { origin, .. } => Some(*origin),
+            Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } | Surface::Sphere { frame, .. } | Surface::Torus { frame, .. } => {
+                Some(frame.origin)
+            }
+            Surface::BallPatch { center, .. } => Some(*center),
+            _ => None,
+        };
+        if let Some(o) = origin {
+            sx += o[0];
+            sy += o[1];
+            sz += o[2];
+            n += 1;
+        }
+    }
+    if n > 0 {
+        let k = n as f64;
+        return Vec3::new(sx / k, sy / k, sz / k);
+    }
+    let b = body.outline_bounds();
+    if b.is_empty() {
+        return Vec3::ZERO;
+    }
+    Vec3::new((b.min.x + b.max.x) * 0.5, (b.min.y + b.max.y) * 0.5, (b.min.z + b.max.z) * 0.5)
 }
 
 /// Whether the body is several lumps and two of them meet: a zero-thickness contact.
