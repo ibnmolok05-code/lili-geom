@@ -14,6 +14,10 @@ jobs:
         run: rustc -Vv && cargo -V
       - name: Build the kernel
         run: cargo build --workspace
+      # A measurement, not a gate: what a sphere face carries, and whether SMLib takes it with its
+      # NURBS form dropped. Decides the analytic sphere conversion from numbers.
+      - name: A sphere face with and without its NURBS form (measured)
+        run: cargo test -p lili-geom-smlib a_sphere_face_with_and_without_its_nurbs_form -- --nocapture
       - name: Milestone (cube - cylinder, tessellate, STEP)
         run: cargo test -p lili-geom --test milestone -- --nocapture
       - name: Boolean robustness (holes, flush cut, curved tools, order)

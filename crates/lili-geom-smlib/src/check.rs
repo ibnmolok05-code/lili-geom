@@ -102,4 +102,33 @@ mod tests {
         let r = back.check(CheckLevel::All).unwrap();
         assert!(r.is_valid(), "{r}");
     }
+
+    /// What a sphere face carries in the record, and whether SMLib takes it with the NURBS form
+    /// dropped. The record keeps both the analytic sphere and the net SMLib held it as, and
+    /// importing that net back is what fails away from the origin ("flat arrays: a NURBS form that
+    /// is not its analytic surface"). This measures the alternative: the analytic surface alone,
+    /// trims and all. A measurement, so it prints and does not gate.
+    #[test]
+    fn a_sphere_face_with_and_without_its_nurbs_form() {
+        for centre in [[0.0, 0.0, 0.0], [100000.0, -70000.0, 30000.0]] {
+            let r = 2.5;
+            let exact = 4.0 / 3.0 * std::f64::consts::PI * r * r * r;
+            let ball = Brep::make_sphere(centre, r).unwrap();
+            let (rec, _) = ball.to_native_ordered().unwrap();
+            let forms = rec.faces.iter().filter(|f| f.nurbs.is_some()).count();
+            println!("centre={centre:?}: faces={} with_form={forms} analytic_volume={exact:.6}", rec.faces.len());
+            match Brep::from_record(&rec, true) {
+                Ok(b) => println!("  as recorded: imported, valid={:?}, volume={:?}", b.check(CheckLevel::All).map(|r| r.is_valid()), b.volume(1e-9)),
+                Err(e) => println!("  as recorded: refused: {e}"),
+            }
+            let mut bare = rec.clone();
+            for f in &mut bare.faces {
+                f.nurbs = None;
+            }
+            match Brep::from_record(&bare, true) {
+                Ok(b) => println!("  form dropped: imported, valid={:?}, volume={:?}", b.check(CheckLevel::All).map(|r| r.is_valid()), b.volume(1e-9)),
+                Err(e) => println!("  form dropped: refused: {e}"),
+            }
+        }
+    }
 }
