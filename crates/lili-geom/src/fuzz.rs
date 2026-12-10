@@ -149,14 +149,14 @@ pub fn boolean_case(seed: u64) -> BoolCase {
                 if op == BoolOp::Union && e.to_string().contains("zero-thickness edge contact") {
                     let va = vol(&Some(ba.clone())).unwrap_or(f64::NAN);
                     let vi = match boolean(&ba, &bb, BoolOp::Intersect) {
-                        Ok(x) => vol(&x),
+                        Ok(x) => vol(&x).ok(),
                         Err(e) => {
                             fail(&mut case, "identity", format!("the touching union was refused but the intersection failed too: {e}"));
                             return case;
                         }
                     };
                     let vc = match boolean(&ba, &bb, BoolOp::Cut) {
-                        Ok(x) => vol(&x),
+                        Ok(x) => vol(&x).ok(),
                         Err(e) => {
                             fail(&mut case, "identity", format!("the touching union was refused but the cut failed too: {e}"));
                             return case;
