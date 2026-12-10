@@ -21,6 +21,7 @@ jobs:
           set -e
           cargo test -p lili-geom-smlib a_sphere_face_with_and_without_its_nurbs_form -- --nocapture
           cargo test -p lili-geom-smlib a_far_sphere_with_a_net_built_at_the_origin -- --nocapture
+          cargo test -p lili-geom-smlib how_far_a_sphere_can_be_and_still_be_read -- --nocapture
       - name: Milestone (cube - cylinder, tessellate, STEP)
         run: cargo test -p lili-geom --test milestone -- --nocapture
       - name: Boolean robustness (holes, flush cut, curved tools, order)

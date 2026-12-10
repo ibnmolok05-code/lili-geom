@@ -132,15 +132,12 @@ mod tests {
         }
     }
 
-    /// The same far sphere, with its NURBS form rebuilt from a sphere at the origin and moved to the
-    /// face's centre. The record insists on a form for a curved analytic face, so the question is
-    /// whether the form can be made exact instead of dropped: this prints how far the exported net
-    /// is from the rebuilt one, and whether SMLib then takes the body at 100000.
-    #[test]
-    fn a_far_sphere_with_a_net_built_at_the_origin() {
+    /// `centre`'s sphere with every face's NURBS form replaced by the canonical sphere's form at
+    /// the origin, translated by `centre` in homogeneous coordinates: the body, the largest
+    /// deviation (mm) of a rebuilt control point from the one it replaced, and how many faces it
+    /// rebuilt.
+    fn net_rebuilt_at_the_origin(centre: [f64; 3], r: f64) -> (Brep, f64, usize) {
         use sketcore_record::brep::Surface as S;
-        let r = 2.5;
-        let centre = [100000.0, -70000.0, 30000.0];
         let canonical = Brep::make_sphere([0.0; 3], r).unwrap().to_native_ordered().unwrap().0;
         let net = canonical.faces[0].nurbs.clone();
         let mut far = Brep::make_sphere(centre, r).unwrap().to_native_ordered().unwrap().0;
@@ -180,10 +177,39 @@ mod tests {
                 _ => {}
             }
         }
+        (far, worst, replaced)
+    }
+
+    /// The same far sphere, with its NURBS form rebuilt from a sphere at the origin and moved to the
+    /// face's centre. The record insists on a form for a curved analytic face, so the question is
+    /// whether the form can be made exact instead of dropped: this prints how far the exported net
+    /// is from the rebuilt one, and whether SMLib then takes the body at 100000.
+    #[test]
+    fn a_far_sphere_with_a_net_built_at_the_origin() {
+        let r = 2.5;
+        let centre = [100000.0, -70000.0, 30000.0];
+        let (far, worst, replaced) = net_rebuilt_at_the_origin(centre, r);
         println!("far sphere r={r} at {centre:?}: faces={} replaced={replaced} exported_vs_rebuilt_mm={worst:.3e}", far.faces.len());
         match Brep::from_record(&far, true) {
             Ok(b) => println!("  origin net: imported, valid={:?}, volume={:?}", b.check(CheckLevel::All).map(|r| r.is_valid()), b.volume(1e-9)),
             Err(e) => println!("  origin net: refused: {e}"),
+        }
+    }
+
+    /// How far from the origin a sphere can be and still be read back, rebuilding the net at the
+    /// origin at every distance. The rebuild itself is right to about 1e-12 mm everywhere (measured
+    /// above), so what the rows below report is the engine's verdict at each distance, not ours.
+    #[test]
+    fn how_far_a_sphere_can_be_and_still_be_read() {
+        let r = 2.5;
+        for d in [0.0, 100.0, 1_000.0, 10_000.0, 100_000.0] {
+            let centre = [d, 0.0, 0.0];
+            let (far, worst, replaced) = net_rebuilt_at_the_origin(centre, r);
+            let verdict = match Brep::from_record(&far, true) {
+                Ok(b) => format!("imported valid={:?} volume={:?}", b.check(CheckLevel::All).map(|r| r.is_valid()), b.volume(1e-9)),
+                Err(e) => format!("refused: {e}"),
+            };
+            println!("distance={d}: faces={} replaced={replaced} exported_vs_rebuilt_mm={worst:.3e} {verdict}", far.faces.len());
         }
     }
 }
