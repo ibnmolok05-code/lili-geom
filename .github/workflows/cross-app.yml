@@ -179,12 +179,19 @@ jobs:
       - name: Lili CAD, an area
         run: |
           set -e -o pipefail
+          # The image is framed by a window wider than the room, so the room sits inside the picture
+          # instead of on its edge, and carries its two dimensions so the size is readable in it.
           bin/cadcraft-cli run --metric \
+            --cmd 'dimstyle {"name":"PROOF","current":true,"DIMTXT":300,"DIMASZ":250,"DIMEXO":150,"DIMEXE":250,"DIMGAP":100,"DIMDEC":0}' \
             --cmd 'layer.new {"name":"ROOMS","current":true}' \
             --cmd 'rectang {"p1":[0,0],"p2":[6000,4000]}' \
+            --cmd 'dimlinear {"p1":[0,0],"p2":[6000,0],"at":[3000,-900]}' \
+            --cmd 'dimlinear {"p1":[6000,0],"p2":[6000,4000],"at":[6900,2000]}' \
+            --cmd 'text {"at":[1500,1750],"text":"ROOM 6000 x 4000","height":400}' \
             --cmd 'area {"points":[[0,0],[6000,0],[6000,4000],[0,4000]]}' \
+            --export ops/cad-room.png --window -1400,-2200,8400,5400 \
             --save ops/room.dxf | tee ops/cad-area.json
-          bin/cadcraft-cli convert ops/room.dxf ops/cad-room.png
+          bin/cadcraft-cli info ops/room.dxf | tee ops/cad-room-info.json
       - name: Lili 3D, a measurement and a tessellation
         run: |
           set -e -o pipefail
