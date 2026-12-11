@@ -157,18 +157,18 @@ jobs:
           merge-multiple: true
       - name: Lili BIM, a wall
         run: |
-          set -e
+          set -e -o pipefail
           mkdir -p ops
           chmod +x bin/bimcraft-cli bin/cadcraft-cli bin/sketcraft-cli
+          # A new project already holds Level 1, so the wall goes on it rather than on a level of my own.
           bin/bimcraft-cli run \
-            --cmd 'level {"elevation":0,"name":"Level 1","extent":[[-1000,-1000],[7000,5000]]}' \
             --cmd 'wall {"points":[[0,0],[6000,0],[6000,4000],[0,4000]],"closed":true,"height":3000}' \
             --save ops/walls.bimc | tee ops/bim-wall-run.json
           bin/bimcraft-cli info ops/walls.bimc | tee ops/bim-wall-info.json
           bin/bimcraft-cli convert ops/walls.bimc ops/bim-wall.png
       - name: Lili BIM, then its members
         run: |
-          set -e
+          set -e -o pipefail
           bin/bimcraft-cli run ops/walls.bimc \
             --cmd 'column {"at":[0,0],"height":3000}' \
             --cmd 'column {"at":[6000,0],"height":3000}' \
@@ -178,7 +178,7 @@ jobs:
           bin/bimcraft-cli convert ops/members.bimc ops/bim-members.png
       - name: Lili CAD, an area
         run: |
-          set -e
+          set -e -o pipefail
           bin/cadcraft-cli run --metric \
             --cmd 'layer.new {"name":"ROOMS","current":true}' \
             --cmd 'rectang {"p1":[0,0],"p2":[6000,4000]}' \
@@ -187,7 +187,7 @@ jobs:
           bin/cadcraft-cli convert ops/room.dxf ops/cad-room.png
       - name: Lili 3D, a measurement and a tessellation
         run: |
-          set -e
+          set -e -o pipefail
           printf '%s' '[{"command":"solid.box","params":{"length":100,"width":60,"height":40}},{"command":"inspect.measure","params":{}}]' > ops/box.json
           bin/sketcraft-cli run ops/box.json --save ops/box.sc --results | tee ops/3d-run.json
           bin/sketcraft-cli eval ops/box.sc --json-out ops/3d-measure.json
