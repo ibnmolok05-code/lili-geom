@@ -141,6 +141,7 @@ def main():
     (out / "3d-eval.json").write_text(three_d_run.stdout)
     (out / "3d-report.json").write_text(json.dumps(three_d_report, indent=2))
     items = three_d_report.get("items") or []
+    three_d_box = None
     if len(items) != 1:
         problems.append(f"3d: {len(items)} items opened, expected 1")
     if items:
@@ -148,21 +149,31 @@ def main():
         if item.get("layer") != "WALLS":
             problems.append(f"3d: the item's layer is {item.get('layer')!r}, expected 'WALLS'")
         points = numbers(item.get("inspect"), "at")
-        if (p := check_box("3d", box(points) if points else None)):
+        three_d_box = box(points) if points else None
+        if (p := check_box("3d", three_d_box)):
             problems.append(p)
 
     bim_run = run([bim, "run", out / "plan.lilim"])
     bim_open = json.loads(bim_run.stdout.strip().splitlines()[-1])
     (out / "bim-open.json").write_text(json.dumps(bim_open, indent=2))
     imports = bim_open.get("imports") or []
+    bim_box = None
     if len(imports) != 1:
         problems.append(f"bim: {len(imports)} items imported, expected 1")
     if imports:
         imported = imports[0].get("import") or {}
-        if (p := check_box("bim", box_of_extents(imported.get("extents")))):
+        bim_box = box_of_extents(imported.get("extents"))
+        if (p := check_box("bim", bim_box)):
             problems.append(p)
-        if imported.get("layers") != 1:
-            problems.append(f"bim: {imported.get('layers')} layers imported, expected 1")
+        # The drawing carries its own layers (the DXF CAD writes has 0, Defpoints and WALLS), and
+        # all of them come in: what is expected is the drawing's count, not one.
+        if imported.get("layers") != len(layers):
+            problems.append(f"bim: {imported.get('layers')} layers imported, the drawing has {len(layers)}")
+
+    # The same item in the same place: a shared file that lands somewhere else in one app is not shared.
+    for name, other in (("3d", three_d_box), ("bim", bim_box)):
+        if cad_box and other and any(abs(a - b) > TOL for a, b in zip(cad_box, other)):
+            problems.append(f"{name}: the item is at {[round(v, 4) for v in other]}, cad has it at {[round(v, 4) for v in cad_box]}")
 
     # 4. Each app draws the same file, so the pictures show the same content.
     pictures = {
@@ -181,8 +192,8 @@ def main():
 
     summary = {
         "cad": cad_box,
-        "3d": box(numbers(items[0].get("inspect"), "at")) if items else None,
-        "bim": box_of_extents((imports[0].get("import") or {}).get("extents")) if imports else None,
+        "3d": three_d_box,
+        "bim": bim_box,
         "pictures": drawn,
         "problems": problems,
     }
