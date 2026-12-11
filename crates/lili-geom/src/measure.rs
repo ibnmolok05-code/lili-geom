@@ -292,6 +292,6 @@ mod tests {
         };
         let refused = Region2 { outer: with_curve, holes: Vec::new() };
         assert_eq!(swept_volume(&refused, 100.0), None, "a Bézier loop must be declined");
-        panic!("MEASURED SWEPT: {}", deltas.join(" | "));
+        println!("MEASURED SWEPT: {}", deltas.join(" | "));
     }
 }
