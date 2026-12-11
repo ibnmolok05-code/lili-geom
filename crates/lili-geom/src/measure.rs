@@ -146,7 +146,6 @@ pub fn swept_volume(region: &Region2, height: f64) -> Option<f64> {
 mod tests {
     use super::*;
     use crate::{extrude, loop_from_polyline, region_from_loops};
-    use sketcore_record::{Plane, Vec2};
     use crate::{BoolOp, boolean, cylinder, torus};
     use lili_geom_core::prelude::*;
 
