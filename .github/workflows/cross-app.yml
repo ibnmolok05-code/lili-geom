@@ -189,7 +189,7 @@ jobs:
             --cmd 'dimlinear {"p1":[6000,0],"p2":[6000,4000],"at":[6900,2000]}' \
             --cmd 'text {"at":[1500,1750],"text":"ROOM 6000 x 4000","height":400}' \
             --cmd 'area {"points":[[0,0],[6000,0],[6000,4000],[0,4000]]}' \
-            --export ops/cad-room.png --window -1400,-2200,8400,5400 \
+            --export ops/cad-room.png --window=-1400,-2200,8400,5400 \
             --save ops/room.dxf | tee ops/cad-area.json
           bin/cadcraft-cli info ops/room.dxf | tee ops/cad-room-info.json
       - name: Lili 3D, a measurement and a tessellation
@@ -213,7 +213,7 @@ jobs:
   # The three windows themselves, built so they can be opened on a screen: what the finishing proof
   # asks for is a picture of the window, not of a picture the app wrote.
   gui-cad:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -233,7 +233,7 @@ jobs:
           path: app/target/release/cadcraft
 
   gui-three-d:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -253,7 +253,7 @@ jobs:
           path: app/target/release/sketcraft
 
   gui-bim:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
