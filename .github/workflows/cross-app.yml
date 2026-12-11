@@ -119,6 +119,22 @@ jobs:
           set -e
           chmod +x bin/cadcraft-cli bin/sketcraft-cli bin/bimcraft-cli
           python3 scripts/cross-app-exchange.py bin/cadcraft-cli bin/sketcraft-cli bin/bimcraft-cli
+      # A picture in which the placement is the app's own drawing, not an annotation: the same
+      # 100 x 60 rectangle twice, once at the origin and once at (400, 300). If BIM kept the
+      # coordinates the level plan shows two rectangles 400 x 300 apart; if it recentred them
+      # they would land on top of each other.
+      - name: BIM draws the level plan, so where the drawing sits is in the picture
+        if: always()
+        run: |
+          set -e
+          bin/cadcraft-cli run --metric \
+            --cmd 'layer.new {"name":"WALLS","current":true}' \
+            --cmd 'rectang {"p1":[0,0],"p2":[100,60]}' \
+            --cmd 'rectang {"p1":[400,300],"p2":[500,360]}' \
+            --save exchange/two.dxf
+          bin/cadcraft-cli convert exchange/two.dxf exchange/two.lilim
+          bin/bimcraft-cli run exchange/two.lilim --save exchange/plan-bim-level.png
+          bin/bimcraft-cli info exchange/two.lilim || true
       - name: The file, what each app reported, and the three pictures
         if: always()
         uses: actions/upload-artifact@v4
