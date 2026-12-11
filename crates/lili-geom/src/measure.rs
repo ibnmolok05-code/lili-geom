@@ -1,6 +1,7 @@
 use serde::Serialize;
-use sketcore_record::Vec3;
+use sketcore_record::{Loop2, Region2, Seg2, Vec3};
 use lili_geom_core::Aabb3;
+use lili_geom_core::Seg2Geom as _;
 
 use crate::Result;
 use crate::body::Body;
@@ -109,9 +110,43 @@ pub fn measure_mass(b: &Body) -> Result<MassMeasure> {
     Ok(MassMeasure { volume: m.volume, area: m.area, centroid: Vec3::new(x, y, z), bbox: b.exact_bounds()?, measured_by: "smlib", notes: Vec::new() })
 }
 
+/// The area a closed loop encloses, mm², by Green's theorem over its segments: worked out exactly for a
+/// loop of lines and arcs, `None` for one with a Bézier or a conic in it, whose term is integrated
+/// rather than worked out (so it is not exact, and a caller measuring a solid keeps the solid).
+pub fn loop_area(loop2: &Loop2) -> Option<f64> {
+    let mut sum = 0.0;
+    for segment in &loop2.segs {
+        match *segment {
+            Seg2::Line { .. } | Seg2::Arc { .. } => sum += segment.area_term(),
+            Seg2::Cubic { .. } | Seg2::Conic { .. } | Seg2::Bezier { .. } => return None,
+        }
+    }
+    sum.is_finite().then_some(sum)
+}
+
+/// The volume of `region` swept straight up by `height` mm, mm³, without building the solid: the area its
+/// outer loop encloses less the area of its holes, times the height. The solid's own measurement
+/// ([`extrude`] then [`measure_mass`]) is the reference this is tested against, and the answer a caller
+/// gets for a region this declines: `None` when a loop has a segment whose area is not exact, when the
+/// region encloses nothing, or when the height is not a positive length.
+pub fn swept_volume(region: &Region2, height: f64) -> Option<f64> {
+    if !height.is_finite() || height <= 0.0 {
+        return None;
+    }
+    let outer = loop_area(&region.outer)?.abs();
+    let mut holes = 0.0;
+    for hole in &region.holes {
+        holes += loop_area(hole)?.abs();
+    }
+    let net = outer - holes;
+    (net.is_finite() && net > 0.0).then_some(net * height)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{extrude, loop_from_polyline, region_from_loops};
+    use sketcore_record::{Plane, Vec2};
     use crate::{BoolOp, boolean, cylinder, torus};
     use lili_geom_core::prelude::*;
 
@@ -194,5 +229,70 @@ mod tests {
             let cone = measure(&revolved(&Plane { origin: at, ..Plane::XZ }, &frustum)).unwrap();
             assert!(rel(cone.volume, cone_volume) < 5e-4, "frustum at {at:?}: {} vs {cone_volume}", cone.volume);
         }
+    }
+
+    /// A swept profile, worked out from the profile, is the solid the kernel builds and measures: rectangles, an
+    /// L, a many-vertex polyline, one with holes, one with a point on the sweep axis, and a circle of arcs.
+    #[test]
+    fn a_swept_profile_is_the_solid_the_kernel_builds() {
+        fn region(outer: &[(f64, f64)], holes: &[&[(f64, f64)]]) -> Region2 {
+            let loop_of = |points: &[(f64, f64)]| {
+                let pts: Vec<Vec2> = points.iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+                loop_from_polyline(&pts).unwrap()
+            };
+            let mut loops = vec![loop_of(outer)];
+            for hole in holes {
+                loops.push(loop_of(hole));
+            }
+            region_from_loops(&loops).unwrap()
+        }
+        let rect = [(0.0, 0.0), (1000.0, 0.0), (1000.0, 200.0), (0.0, 200.0)];
+        let ell = [(0.0, 0.0), (3000.0, 0.0), (3000.0, 500.0), (1200.0, 500.0), (1200.0, 2400.0), (0.0, 2400.0)];
+        let many: Vec<(f64, f64)> = (0..64).map(|i| {
+            let a = std::f64::consts::TAU * f64::from(i) / 64.0;
+            (500.0 * a.cos(), 500.0 * a.sin())
+        }).collect();
+        let axis = [(0.0, 0.0), (900.0, 0.0), (900.0, 300.0), (0.0, 300.0)];
+        let cases: Vec<(&str, Region2, f64)> = vec![
+            ("rectangle", region(&rect, &[]), 3000.0),
+            ("L", region(&ell, &[]), 2500.0),
+            ("64-sided", region(&many, &[]), 1200.0),
+            ("hole", region(&rect, &[&[(200.0, 50.0), (800.0, 50.0), (800.0, 150.0), (200.0, 150.0)]]), 3000.0),
+            ("two holes", region(&rect, &[&[(100.0, 20.0), (400.0, 20.0), (400.0, 80.0), (100.0, 80.0)], &[(600.0, 120.0), (900.0, 120.0), (900.0, 180.0), (600.0, 180.0)]]), 2000.0),
+            ("point on the axis", region(&axis, &[]), 1000.0),
+        ];
+        let mut deltas: Vec<String> = Vec::new();
+        for (name, region, height) in cases {
+            let fast = swept_volume(&region, height).unwrap_or_else(|| panic!("{name}: declined"));
+            let bodies = extrude(&Plane::XY, std::slice::from_ref(&region), 0.0, height).unwrap();
+            let solid = measure_mass(bodies.first().unwrap()).unwrap().volume;
+            let delta = (fast - solid).abs();
+            deltas.push(format!("{name} fast={fast:.3} solid={solid:.3} delta={delta:.6}"));
+            assert!(delta <= 1.0, "{name}: {fast} against the solid's {solid}, off by {delta}");
+        }
+        // A circle: one arc loop, whose area is exact (pi r^2), against the solid.
+        let circle = Loop2::circle(Vec2::new(0.0, 0.0), 400.0);
+        let disc = Region2 { outer: circle, holes: Vec::new() };
+        let fast = swept_volume(&disc, 500.0).unwrap();
+        let bodies = extrude(&Plane::XY, std::slice::from_ref(&disc), 0.0, 500.0).unwrap();
+        let solid = measure_mass(bodies.first().unwrap()).unwrap().volume;
+        let delta = (fast - solid).abs();
+        deltas.push(format!("circle fast={fast:.3} solid={solid:.3} delta={delta:.6}"));
+        assert!(delta <= 1.0, "circle: {fast} against the solid's {solid}, off by {delta}");
+        // A curve the term of which is integrated is declined, so its caller keeps the solid.
+        let with_curve = Loop2 {
+            segs: vec![
+                Seg2::Line { a: Vec2::new(0.0, 0.0), b: Vec2::new(500.0, 0.0) },
+                Seg2::Cubic {
+                    p0: Vec2::new(500.0, 0.0),
+                    p1: Vec2::new(600.0, 300.0),
+                    p2: Vec2::new(300.0, 600.0),
+                    p3: Vec2::new(0.0, 0.0),
+                },
+            ],
+        };
+        let refused = Region2 { outer: with_curve, holes: Vec::new() };
+        assert_eq!(swept_volume(&refused, 100.0), None, "a Bézier loop must be declined");
+        panic!("MEASURED SWEPT: {}", deltas.join(" | "));
     }
 }
