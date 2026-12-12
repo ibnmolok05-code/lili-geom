@@ -42,6 +42,7 @@ mod emboss;
 mod face_source_tests;
 mod fair;
 mod fill;
+mod graph;
 #[cfg(test)]
 mod fillet_setback_tests;
 mod freeform;
@@ -200,6 +201,7 @@ pub use iso::{IsoLine, MAX_ISO_COUNT, iso_curves, iso_grid};
 pub use lip::{raise_band, rim_band};
 pub use loft_blend::loft_blend;
 pub use matchsurf::{match_surface, seam_continuity};
+pub use graph::{NODE_TOL, TracedLoop, trace_loops};
 pub use measure::{BodyMeasure, MassMeasure, loop_area, loop_centroid, loop_length, measure, measure_mass, swept_volume};
 pub use mesh_convert::convert_prismatic_mesh;
 pub use meshbody::{MAX_TRIANGLES, mesh_body};
