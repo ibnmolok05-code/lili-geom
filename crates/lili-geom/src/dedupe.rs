@@ -10,7 +10,7 @@
 //! that covers part of another is not handled here; cutting first with `crate::split_crossings` makes the
 //! shared ends meet, and this then sees them as one.
 
-use lili_geom_core::Vec2Geom as _;
+use lili_geom_core::{Seg2Geom as _, Vec2Geom as _};
 use sketcore_record::Seg2;
 
 /// The curves with coincident segments dropped: the first of each pair kept, the later ones removed. A
