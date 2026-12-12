@@ -46,6 +46,7 @@
 | tessellate + watertight | كل الاختبارات بتفحص `open_edges=0` (أمثلة: 124 / 562 / 2,144 مثلث) | دقة الـmesh بمعاملين (`chord`, `angle`) ومفيش مقياس انحراف معلن لكل حالة |
 | قياس الحجم/الكتلة | `measure_mass` في كل اختبار (أخطاء 1e-12…1e-10) | الحجم الكلي؛ مفيش عزم قصور مُقاس في أي اختبار هنا |
 | STEP export | `milestone` (12,370 بايت، 7 `ADVANCED_FACE`)، `boolean_robustness` (15,874 بايت، 8/2)، `profile_bridge` (13,237 بايت، 7/1) | AP203/214-ish أساسي؛ مفيش ألوان/طبقات/تجميعات مُختبرة |
+| قياس حلقة: مساحة، طول، مركز | `measure::loop_length_and_centroid_are_the_textbook_ones` — مستطيل 100×60 (طول 320، مركز (50, 30))، ودايرة r=25 حوالين (40, −15) (طول 157.079633، مركز (40, −15)) | الطول والمركز دقيقين للخط والقوس بس؛ أي حلقة فيها cubic أو conic أو Bézier بترجع `None` بدل ما تقرّب. الاختبار لسه ما اتشغّلش في الـCI هنا |
 | STEP import | — (كود + 17 ملف مرجعي في `tests/step-conformance`، اختباراته في الـlib ومش في الـCI) | عمره ما اتشغّل في الـCI هنا |
 | بدائيات: مكعب، أسطوانة، كرة، torus | `milestone`, `boolean_robustness`, `ssi_investigation` | — |
 | IGES import/export | — (2,416 سطر في `iges_in.rs` + `iges_out.rs`) | مش في الـCI |
@@ -139,6 +140,13 @@ RSS +4.5 MB). الشكل هو نفسه: 16.9 ميكروثانية للمثلث �
 | sheet metal (فرد وحساب) | ناقص | كبير | — |
 | صفات/BOM على الـSTEP | جزئي | صغير | `step_export_products` موجود، مش مختبر |
 | fillet بين أوجه متعددة معقدة / shell / draft | **موجودة في الكود، مش مثبتة هنا** | صغير (للتحقق) | نقل ~10 اختبارات lib لخطوة CI |
+
+## حاجات اتقالت غلط واتأكدت من الكود (2026-12-12)
+
+- **الـspline مش ناقص في الـrecord.** `sketcore_record::brep::Curve2` فيه `Spline { knots, points }` و`RationalSpline { knots, homogeneous }`، وlili-3d بيستخدمهم في الـpcurves. الناقص هو `lili_geom::Curve2` (جسر الـCAD في `cad2d.rs`) اللي فيه Line وArc وEllipseArc وCubic بس. يعني الفجوة في جسر النواة، مش في الـrecord، ومش حاجة تتصلح هناك.
+- **`Seg2` عنده طول بالفعل.** `Seg2Geom::length` في `lili-geom-core/src/profile.rs`: دقيق للخط والقوس، ومكامَل عدديًا للـcubic والـconic والـBezier. اللي كان ناقص هو طول **حلقة** بيقول صريح إذا كان دقيق ولا لأ، وده اللي `measure::loop_length` بيضيفه.
+- **معادلة المحيط مكتوبة مرتين في تطبيق واحد**: في موديول `geom` بتاعه، وكمان بشكل خاص جوه كود الـIFC. لما `loop_length` ينزل، المفروض الاتنين يقروا منه بدل ما يحسبوها بنفسهم.
+- **`geom::area` و`lili_geom::Curve2` مش نفس الحاجة**: lili-3d بيبني `Region2` من `Seg2` على طول (عن طريق `Sketch::exact_segs`)، وعمره ما بيلمس `Curve2`. عشان كده إضافة spline لـ`Curve2` مش هتشيل سطر من `profiles.rs` (2,359 سطر): اللي هناك هو تتبع الوجوه ودمج النهايات وتقسيم التقاطعات وتداخل الجزر، مش تحويل المنحنيات.
 
 ## الخلاصة بجملة واحدة
 

@@ -1,5 +1,5 @@
 use serde::Serialize;
-use sketcore_record::{Loop2, Region2, Seg2, Vec3};
+use sketcore_record::{Loop2, Region2, Seg2, Vec2, Vec3};
 use lili_geom_core::Aabb3;
 use lili_geom_core::Seg2Geom as _;
 
@@ -124,6 +124,70 @@ pub fn loop_area(loop2: &Loop2) -> Option<f64> {
     sum.is_finite().then_some(sum)
 }
 
+/// The length of a closed loop's boundary, mm: worked out exactly for a loop of lines and arcs, `None`
+/// for one with a cubic, a conic or a Bezier in it, whose length is integrated rather than worked out
+/// (so it is not exact, and a caller measuring a solid keeps the solid's own perimeter). The segment
+/// lengths are `lili_geom_core::Seg2Geom::length`, the one length function in the workspace.
+pub fn loop_length(loop2: &Loop2) -> Option<f64> {
+    let mut sum = 0.0;
+    for segment in &loop2.segs {
+        match *segment {
+            Seg2::Line { .. } | Seg2::Arc { .. } => sum += segment.length(),
+            Seg2::Cubic { .. } | Seg2::Conic { .. } | Seg2::Bezier { .. } => return None,
+        }
+    }
+    sum.is_finite().then_some(sum)
+}
+
+/// The centroid of the area a closed loop encloses, mm, by Green's theorem over its segments: the first
+/// moments of the same integral [`loop_area`] sums, so a loop of lines and arcs has an exact centre and
+/// one with a cubic, a conic or a Bezier in it has `None` (its moments are integrated, not worked out).
+/// `None` too for a loop that encloses nothing, whose centre is undefined. This is the area's centre, not
+/// the centre of the boundary: a volume's own centre is the solid's, from [`measure_mass`].
+pub fn loop_centroid(loop2: &Loop2) -> Option<Vec2> {
+    let area = loop_area(loop2)?;
+    if !area.is_finite() || !(area.abs() > 0.0) {
+        return None;
+    }
+    let (mut mx, mut my) = (0.0, 0.0);
+    for segment in &loop2.segs {
+        match *segment {
+            Seg2::Line { a, b } => {
+                // The first moments of a straight segment, elementary.
+                mx += (b.y - a.y) * (a.x * a.x + a.x * b.x + b.x * b.x) / 3.0;
+                my += (b.x - a.x) * (a.y * a.y + a.y * b.y + b.y * b.y) / 3.0;
+            }
+            Seg2::Arc { center, radius, start, sweep } => {
+                let (x2dy, y2dx) = arc_moments(center, radius, start, sweep);
+                mx += x2dy;
+                my += y2dx;
+            }
+            Seg2::Cubic { .. } | Seg2::Conic { .. } | Seg2::Bezier { .. } => return None,
+        }
+    }
+    let (cx, cy) = (mx / (2.0 * area), -my / (2.0 * area));
+    (cx.is_finite() && cy.is_finite()).then_some(Vec2::new(cx, cy))
+}
+
+/// The two first moments of a circular arc, exactly: with `x = cx + r cos t` and `y = cy + r sin t`
+/// over `start..start + sweep`, every term is elementary.
+fn arc_moments(center: Vec2, radius: f64, start: f64, sweep: f64) -> (f64, f64) {
+    let (t0, t1) = (start, start + sweep);
+    let cos2 = |t: f64| t / 2.0 + (2.0 * t).sin() / 4.0;
+    let sin2 = |t: f64| t / 2.0 - (2.0 * t).sin() / 4.0;
+    let cos3 = |t: f64| t.sin() - t.sin().powi(3) / 3.0;
+    let sin3 = |t: f64| -t.cos() + t.cos().powi(3) / 3.0;
+    let x2dy = radius
+        * (center.x * center.x * (t1.sin() - t0.sin())
+            + 2.0 * center.x * radius * (cos2(t1) - cos2(t0))
+            + radius * radius * (cos3(t1) - cos3(t0)));
+    let y2dx = -radius
+        * (center.y * center.y * (t0.cos() - t1.cos())
+            + 2.0 * center.y * radius * (sin2(t1) - sin2(t0))
+            + radius * radius * (sin3(t1) - sin3(t0)));
+    (x2dy, y2dx)
+}
+
 /// The volume of `region` swept straight up by `height` mm, mm³, without building the solid: the area its
 /// outer loop encloses less the area of its holes, times the height. The solid's own measurement
 /// ([`extrude`] then [`measure_mass`]) is the reference this is tested against, and the answer a caller
@@ -177,6 +241,55 @@ mod tests {
     use crate::{revolve, transform};
     use sketcore_record::{Loop2, Plane, Region2, Vec2};
     use std::f64::consts::{PI, TAU};
+
+    /// A loop's length and its area centre beside the numbers worked out by hand: a 100 x 60 rectangle,
+    /// a circle of radius 25 about (40, -15), and a loop with a cubic in it, which both decline rather
+    /// than integrate. Read the lines that start LOOP.
+    #[test]
+    fn loop_length_and_centroid_are_the_textbook_ones() {
+        let rect = Loop2::polygon(&[
+            Vec2::new(0.0, 0.0),
+            Vec2::new(100.0, 0.0),
+            Vec2::new(100.0, 60.0),
+            Vec2::new(0.0, 60.0),
+        ]);
+        let length = loop_length(&rect).expect("a rectangle of lines has an exact length");
+        let centre = loop_centroid(&rect).expect("a rectangle of lines has an exact centre");
+        println!(
+            "LOOP: rectangle 100 x 60, length {length:.6} mm against 320, centre ({:.6}, {:.6}) against (50, 30)",
+            centre.x, centre.y
+        );
+        assert!((length - 320.0).abs() < 1e-9, "length {length}");
+        assert!((centre.x - 50.0).abs() < 1e-9, "centre x {centre:?}");
+        assert!((centre.y - 30.0).abs() < 1e-9, "centre y {centre:?}");
+
+        let circle = Loop2::circle(Vec2::new(40.0, -15.0), 25.0);
+        let length = loop_length(&circle).expect("a circle of arcs has an exact length");
+        let centre = loop_centroid(&circle).expect("a circle of arcs has an exact centre");
+        println!(
+            "LOOP: circle r 25 about (40, -15), length {length:.6} mm against {:.6}, centre ({:.6}, {:.6}) against (40, -15)",
+            TAU * 25.0,
+            centre.x,
+            centre.y
+        );
+        assert!((length - TAU * 25.0).abs() < 1e-9, "length {length}");
+        assert!((centre.x - 40.0).abs() < 1e-9, "centre x {centre:?}");
+        assert!((centre.y + 15.0).abs() < 1e-9, "centre y {centre:?}");
+
+        let curved = Loop2 {
+            segs: vec![
+                Seg2::Line { a: Vec2::new(0.0, 0.0), b: Vec2::new(500.0, 0.0) },
+                Seg2::Cubic {
+                    p0: Vec2::new(500.0, 0.0),
+                    p1: Vec2::new(600.0, 300.0),
+                    p2: Vec2::new(300.0, 600.0),
+                    p3: Vec2::new(0.0, 0.0),
+                },
+            ],
+        };
+        assert_eq!(loop_length(&curved), None, "a cubic's length is integrated, so it is declined");
+        assert_eq!(loop_centroid(&curved), None, "a cubic's moment is integrated, so it is declined");
+    }
 
     /// Ring cross-section in (radius, height): cones top and bottom, cylinders inside and out.
     const PROFILE: [(f64, f64); 6] = [(5.0, 0.0), (9.0, 0.0), (11.0, 2.0), (11.0, 6.0), (8.0, 8.0), (5.0, 8.0)];
