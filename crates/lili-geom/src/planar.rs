@@ -6,7 +6,7 @@
 //! kernel's own answers to these questions, and reaching them should not mean depending on a
 //! sub-crate of this one.
 
-use lili_geom_core::profile::{Loop2Geom as _, Seg2Geom as _};
+use lili_geom_core::{Loop2Geom as _, Seg2Geom as _};
 use sketcore_record::{Loop2, Seg2, Vec2};
 
 /// Whether `p` lies inside `loop2`: even-odd containment against the loop's polyline at the core's
