@@ -131,16 +131,18 @@ pub fn nest_loops(loops: &[Vec<Seg2>]) -> Vec<Nested> {
         }
         depth[i] = Some(d);
     }
+    // Every even depth bounds a region: the outside at 0, an island inside a hole at 2, and so on.
     let mut regions: Vec<Nested> = Vec::new();
     let mut slot: Vec<Option<usize>> = vec![None; loops.len()];
     for i in 0..loops.len() {
-        if areas[i].abs() > 0.0 && depth[i] == Some(0) {
+        if areas[i].abs() > 0.0 && depth[i].is_some_and(|d| d % 2 == 0) {
             slot[i] = Some(regions.len());
             regions.push(Nested { outer: i, holes: Vec::new() });
         }
     }
+    // Every odd depth is a hole in the loop that directly contains it.
     for i in 0..loops.len() {
-        if depth[i] != Some(1) {
+        if !depth[i].is_some_and(|d| d % 2 == 1) {
             continue;
         }
         if let Some(c) = container[i] {
