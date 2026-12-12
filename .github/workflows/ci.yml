@@ -4,6 +4,10 @@ on:
   pull_request:
   # Lets the run be started by hand from the Actions tab (or by the API) without a new push.
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -78,6 +82,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 2
           name: lili-geom-milestone
           path: |
             lili-geom-milestone.step
