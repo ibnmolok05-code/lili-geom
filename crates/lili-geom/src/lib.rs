@@ -94,13 +94,21 @@ mod native;
 mod numbered;
 mod offset;
 mod offset_backend;
+mod planar;
 mod ops;
 #[cfg(test)]
 mod outline_tests;
 mod par;
+pub use planar::{curve_closest_param, loop_contains};
+/// The kernel's 2D profile traits, re-exported so a caller can ask the kernel's own questions of a
+/// `Seg2`, a `Loop2` or a `Region2` without depending on `lili-geom-core`, which is a sub-crate of
+/// this one and not part of its API.
+pub use lili_geom_core::{Aabb2, Loop2Geom, Region2Geom, Seg2Geom, Similarity2};
 pub use par::{KERNEL_STACK, for_each_on_threads, kernel_thread, map_on_threads, map_with_local_pools};
 #[cfg(test)]
 mod pinch_tests;
+#[cfg(test)]
+mod planar_tests;
 #[cfg(test)]
 mod planar_faces_tests;
 mod plane_fit;
