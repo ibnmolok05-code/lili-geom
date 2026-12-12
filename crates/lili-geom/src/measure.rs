@@ -139,6 +139,36 @@ pub fn loop_length(loop2: &Loop2) -> Option<f64> {
     sum.is_finite().then_some(sum)
 }
 
+/// The volume between two planes over `region`, mm³: the region's area times the distance between the
+/// planes at the region's own area centre. Each plane is given as `[gx, gy, c]`, meaning
+/// `z = gx·x + gy·y + c` in mm — a level top is `[0, 0, z]`, and a wall's or a floor's sloping top is the
+/// plane it already carries.
+///
+/// It is exact for a region of lines and arcs between two planes, and it is the same number as the
+/// prismatoid sum a caller would make over the same ring, because a plane integrated over a region is its
+/// value at the region's area centre times the area. `None` when a loop holds a curve whose area or centre
+/// is integrated rather than worked out, when the region encloses nothing, when a plane is not a number, or
+/// when the top is not above the bottom at the centre — which leaves the caller its own sum.
+pub fn swept_volume_sloped(region: &Region2, bottom: [f64; 3], top: [f64; 3]) -> Option<f64> {
+    if !bottom.iter().chain(top.iter()).all(|v| v.is_finite()) {
+        return None;
+    }
+    let (mut area, mut mx, mut my) = (0.0, 0.0, 0.0);
+    for (loop2, sign) in std::iter::once((&region.outer, 1.0)).chain(region.holes.iter().map(|h| (h, -1.0))) {
+        let a = loop_area(loop2)?.abs();
+        let c = loop_centroid(loop2)?;
+        area += sign * a;
+        mx += sign * a * c.x;
+        my += sign * a * c.y;
+    }
+    if !(area.is_finite() && area > 0.0) {
+        return None;
+    }
+    let (cx, cy) = (mx / area, my / area);
+    let height = (top[0] - bottom[0]) * cx + (top[1] - bottom[1]) * cy + (top[2] - bottom[2]);
+    (height.is_finite() && height > 0.0).then_some(area * height)
+}
+
 /// The centroid of the area a closed loop encloses, mm, by Green's theorem over its segments: the first
 /// moments of the same integral [`loop_area`] sums, so a loop of lines and arcs has an exact centre and
 /// one with a cubic, a conic or a Bezier in it has `None` (its moments are integrated, not worked out).
@@ -231,6 +261,37 @@ mod tests {
         let got = measure_mass(&ring).unwrap().volume;
         assert!((got - want).abs() < 1e-3 * want, "{got} against {want}");
         assert!(measure(&ring).unwrap().merged.faces > 0);
+    }
+
+    /// A sloped top is the area at the region's own centre times the height there, and a level one is
+    /// [`swept_volume`], the call it stands beside. The numbers are the ones an integral of the same planes
+    /// gives: 100 x 60,000 for the level rectangle, plus 0.1 x the rectangle's own first moment for the slope.
+    #[test]
+    fn a_sloped_top_measures_the_area_at_the_regions_centre() {
+        use sketcore_record::{Loop2, Region2, Vec2};
+        let ring = |pts: &[(f64, f64)]| Loop2::polygon(&pts.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>());
+        let region = Region2 { outer: ring(&[(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)]), holes: vec![] };
+
+        let level = swept_volume_sloped(&region, [0.0, 0.0, 0.0], [0.0, 0.0, 100.0]).unwrap();
+        assert!((level - 6_000_000.0).abs() < 1e-6, "{level}");
+        let swept = swept_volume(&region, 100.0).unwrap();
+        assert!((level - swept).abs() < 1e-9 * swept, "a level top is swept_volume: {level} against {swept}");
+
+        // z = 100 + 0.1x over 200 x 300 mm: 6,000,000 + 0.1 x 100 x 60,000.
+        let sloped = swept_volume_sloped(&region, [0.0, 0.0, 0.0], [0.1, 0.0, 100.0]).unwrap();
+        assert!((sloped - 6_600_000.0).abs() < 1e-6, "{sloped}");
+
+        // The same with a 100 x 100 island in the corner: area 50,000, its centre (110, 170), so 111 up.
+        let islanded = Region2 {
+            outer: ring(&[(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)]),
+            holes: vec![ring(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)])],
+        };
+        let with_hole = swept_volume_sloped(&islanded, [0.0, 0.0, 0.0], [0.1, 0.0, 100.0]).unwrap();
+        assert!((with_hole - 5_550_000.0).abs() < 1e-6, "{with_hole}");
+
+        // A top below its bottom, and a plane that is not a number, are refused rather than answered.
+        assert!(swept_volume_sloped(&region, [0.0, 0.0, 100.0], [0.0, 0.0, 0.0]).is_none());
+        assert!(swept_volume_sloped(&region, [f64::NAN, 0.0, 0.0], [0.0, 0.0, 100.0]).is_none());
     }
 
     /// A cube 1000 mm from the origin with one 0.5 mm² facet left out: about the box's centre
