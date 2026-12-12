@@ -44,6 +44,7 @@ mod fair;
 mod fill;
 mod dedupe;
 mod graph;
+mod regions;
 mod split;
 mod nest;
 #[cfg(test)]
@@ -207,6 +208,7 @@ pub use matchsurf::{match_surface, seam_continuity};
 pub use dedupe::dedupe_segments;
 pub use graph::{NODE_TOL, TracedLoop, trace_loops};
 pub use nest::{Nested, SAMPLES_PER_TURN, nest_loops};
+pub use regions::{CurveRegion, regions_from_curves};
 pub use split::{crossing, split_crossings};
 pub use measure::{BodyMeasure, MassMeasure, loop_area, loop_centroid, loop_length, measure, measure_mass, swept_volume, swept_volume_sloped};
 pub use mesh_convert::convert_prismatic_mesh;
