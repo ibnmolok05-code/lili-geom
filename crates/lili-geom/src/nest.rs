@@ -2,8 +2,9 @@
 //!
 //! A drawing gives closed loops, not regions: one loop outside, others inside it, and a loop drawn
 //! inside a hole is an island again, with a boundary of its own. [`nest_loops`] decides that from the
-//! loops alone, by one point of each loop against the polygon through the others, sampled the way the
-//! 2D bridge samples for winding and area. It reports indices, so a caller keeps its own curve ids and
+//! loops alone, by every point of one loop against the polygon through another, sampled the way the
+//! 2D bridge samples for winding and area. A loop is inside another only when all of it is: two faces
+//! that share an edge or touch at a corner are neighbours, not one inside the other. It reports indices, so a caller keeps its own curve ids and
 //! its own order.
 //!
 //! This is topology, not measurement: the sampling decides which loop encloses which, and no number a
@@ -98,10 +99,15 @@ pub fn nest_loops(loops: &[Vec<Seg2>]) -> Vec<Nested> {
         if !(areas[i].abs() > 0.0) || polys[i].is_empty() {
             continue;
         }
-        let p = polys[i][0];
         let mut best: Option<usize> = None;
         for j in 0..loops.len() {
-            if i == j || !(areas[j].abs() > areas[i].abs()) || !inside(&polys[j], p) {
+            if i == j || !(areas[j].abs() > areas[i].abs()) {
+                continue;
+            }
+            // The first point is the cheap question, and it is enough to rule a loop out. A loop is
+            // inside another only when all of it is, so that two faces sharing an edge or a corner are
+            // neighbours and neither is the other's hole.
+            if !inside(&polys[j], polys[i][0]) || !polys[i].iter().all(|&p| inside(&polys[j], p)) {
                 continue;
             }
             if best.map_or(true, |b| areas[j].abs() < areas[b].abs()) {
@@ -210,5 +216,47 @@ mod tests {
         println!("NEST: two separate squares, {} regions, no holes, lengths {lengths:?} against [320, 200]", regions.len());
         assert_eq!(regions.len(), 2);
         assert!(regions.iter().all(|r| r.holes.is_empty()));
+    }
+
+    /// The faces of one arrangement are neighbours, not holes of one another: three faces that share
+    /// edges come back as three regions, none of them inside another.
+    #[test]
+    fn faces_that_share_an_edge_are_neighbours_not_holes() {
+        // Two 100 x 100 squares crossing at a corner leave three faces: 7500, 2500 and 7500 mm2.
+        let loops = vec![
+            vec![
+                line((0.0, 0.0), (100.0, 0.0)),
+                line((100.0, 0.0), (100.0, 50.0)),
+                line((100.0, 50.0), (50.0, 50.0)),
+                line((50.0, 50.0), (50.0, 100.0)),
+                line((50.0, 100.0), (0.0, 100.0)),
+                line((0.0, 100.0), (0.0, 0.0)),
+            ],
+            vec![
+                line((100.0, 50.0), (100.0, 100.0)),
+                line((100.0, 100.0), (50.0, 100.0)),
+                line((50.0, 100.0), (50.0, 50.0)),
+                line((50.0, 50.0), (100.0, 50.0)),
+            ],
+            vec![
+                line((100.0, 100.0), (100.0, 50.0)),
+                line((100.0, 50.0), (150.0, 50.0)),
+                line((150.0, 50.0), (150.0, 150.0)),
+                line((150.0, 150.0), (50.0, 150.0)),
+                line((50.0, 150.0), (50.0, 100.0)),
+                line((50.0, 100.0), (100.0, 100.0)),
+            ],
+        ];
+        let regions = nest_loops(&loops);
+        let shapes: Vec<(usize, Vec<usize>)> = regions.iter().map(|r| (r.outer, r.holes.clone())).collect();
+        let areas: Vec<f64> = regions.iter().map(|r| area_of(&loops[r.outer])).collect();
+        println!(
+            "NEST: three faces of two crossing squares, {} regions, {shapes:?} against [(0, []), (1, []), (2, [])], areas {areas:?} against [7500, 2500, 7500]",
+            regions.len()
+        );
+        assert_eq!(regions.len(), 3, "each face bounds itself: {shapes:?}");
+        assert!(regions.iter().all(|r| r.holes.is_empty()), "no face is a hole of another: {shapes:?}");
+        let total: f64 = areas.iter().sum();
+        assert!((total - 17500.0).abs() < 1e-9, "the faces add up to the union: {areas:?}");
     }
 }
