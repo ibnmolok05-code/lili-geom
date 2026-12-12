@@ -106,6 +106,40 @@ pub fn mesh_body(positions: &[Vec3], triangles: &[[u32; 3]]) -> Result<Body> {
     Ok(Body::of_mesh(out))
 }
 
+/// The volume `triangles` enclose, mm³, from `positions` (mm): the divergence theorem over them, each
+/// read as the tetrahedron it makes with the origin, summed and divided by six. Exact for the triangles
+/// it is given, and no body is built.
+///
+/// The sign is the winding it is handed: a closed mesh wound counter-clockwise seen from outside gives
+/// its volume, and the same mesh wound the other way gives minus it. [`mesh_body`] and [`measure`]
+/// normalise that sign instead — a body's orientation is theirs to fix — but a caller holding its own
+/// faces is comparing this number with its own sum, and a comparison that silently flipped a sign would
+/// hide the one thing it is for. A closed mesh in a file that strays is what [`mesh_body`] is for.
+///
+/// A triangle naming a point that is not there is an error, as is more than [`MAX_TRIANGLES`] of them or
+/// a coordinate that is not finite or is past a kilometre of millions. An open mesh is not refused: the
+/// sum is what its triangles come to, which is the enclosed volume only of a closed one.
+///
+/// [`measure`]: crate::measure
+pub fn mesh_volume(positions: &[Vec3], triangles: &[[u32; 3]]) -> Result<f64> {
+    if triangles.len() > MAX_TRIANGLES {
+        return Err(KernelError::Invalid(format!("mesh with {} triangles (limit {MAX_TRIANGLES})", triangles.len())));
+    }
+    if positions.iter().any(|p| !(p.is_finite() && p.x.abs() < 1e9 && p.y.abs() < 1e9 && p.z.abs() < 1e9)) {
+        return Err(KernelError::Invalid("mesh with non-finite or huge coordinates".into()));
+    }
+    let mut six = 0.0;
+    for t in triangles {
+        let (Some(&a), Some(&b), Some(&c)) = (positions.get(t[0] as usize), positions.get(t[1] as usize), positions.get(t[2] as usize))
+        else {
+            return Err(KernelError::Invalid("mesh triangle refers to a missing vertex".into()));
+        };
+        six += a.dot(b.cross(c));
+    }
+    let volume = six / 6.0;
+    if volume.is_finite() { Ok(volume) } else { Err(KernelError::Invalid("mesh volume is not a number".into())) }
+}
+
 /// Wind every connected piece one way: a triangle that runs a side in the same direction as
 /// its neighbour is turned over (files with stray inverted facets). Sides shared by more than
 /// two triangles are left alone.
@@ -193,5 +227,69 @@ impl Body {
         placed.splits = self.splits.clone();
         placed.regularization_protected = self.regularization_protected;
         Some(placed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cube of side `s` at the origin: eight corners and twelve triangles, wound outward.
+    fn cube(s: f64) -> (Vec<Vec3>, Vec<[u32; 3]>) {
+        let p = |x: f64, y: f64, z: f64| Vec3::new(x * s, y * s, z * s);
+        let positions = vec![p(0., 0., 0.), p(1., 0., 0.), p(1., 1., 0.), p(0., 1., 0.), p(0., 0., 1.), p(1., 0., 1.), p(1., 1., 1.), p(0., 1., 1.)];
+        let triangles = vec![
+            [0, 2, 1],
+            [0, 3, 2],
+            [4, 5, 6],
+            [4, 6, 7],
+            [0, 1, 5],
+            [0, 5, 4],
+            [1, 2, 6],
+            [1, 6, 5],
+            [2, 3, 7],
+            [2, 7, 6],
+            [3, 0, 4],
+            [3, 4, 7],
+        ];
+        (positions, triangles)
+    }
+
+    /// A cube's volume is its side cubed, and the same triangles wound the other way are minus it: the
+    /// sign is the winding's, which is the whole point of this call beside `mesh_body`.
+    #[test]
+    fn a_cube_measures_its_side_cubed_either_way_round() {
+        for s in [1.0, 100.0, 3000.0] {
+            let (positions, triangles) = cube(s);
+            let outward = mesh_volume(&positions, &triangles).unwrap();
+            let want = s * s * s;
+            assert!((outward - want).abs() < 1e-6 * want.max(1.0), "side {s}: {outward} against {want}");
+            let inward: Vec<[u32; 3]> = triangles.iter().map(|t| [t[0], t[2], t[1]]).collect();
+            let back = mesh_volume(&positions, &inward).unwrap();
+            assert!((back + want).abs() < 1e-6 * want.max(1.0), "side {s} inward: {back} against {}", -want);
+        }
+    }
+
+    /// It is the same number the kernel's own measurement of the body gives, on a closed outward mesh:
+    /// this call is that measurement without the body, not a second arithmetic.
+    #[test]
+    fn it_is_the_volume_the_body_measures() {
+        let (positions, triangles) = cube(250.0);
+        let direct = mesh_volume(&positions, &triangles).unwrap();
+        let body = mesh_body(&positions, &triangles).unwrap();
+        let measured = crate::measure_mass(&body).unwrap().volume;
+        assert!((direct - measured).abs() < 1e-9 * measured, "{direct} against {measured}");
+    }
+
+    /// A tetrahedron is a sixth of its box, and a triangle naming a point that is not there is refused
+    /// rather than summed as if it were nothing.
+    #[test]
+    fn a_tetrahedron_is_a_sixth_and_a_missing_point_is_an_error() {
+        let positions = vec![Vec3::ZERO, Vec3::new(100.0, 0.0, 0.0), Vec3::new(0.0, 100.0, 0.0), Vec3::new(0.0, 0.0, 100.0)];
+        let volume = mesh_volume(&positions, &[[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]).unwrap();
+        let want = 100.0 * 100.0 * 100.0 / 6.0;
+        assert!((volume - want).abs() < 1e-9, "{volume} against {want}");
+        assert!(mesh_volume(&positions, &[[0, 1, 9]]).is_err());
+        assert!(mesh_volume(&[Vec3::new(f64::NAN, 0.0, 0.0)], &[[0, 0, 0]]).is_err());
     }
 }
