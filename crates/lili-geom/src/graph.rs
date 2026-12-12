@@ -12,14 +12,14 @@
 
 use std::collections::HashMap;
 
-use lili_geom_core::Seg2Geom as _;
+use lili_geom_core::{Seg2Geom as _, Vec2Geom as _};
 use sketcore_record::{Seg2, Vec2};
 
 /// How far apart two curve ends may be and still be one node (mm).
 pub const NODE_TOL: f64 = 1e-6;
 
 /// A closed loop the graph traced.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct TracedLoop {
     /// Its segments, in order of travel, each in the direction the loop runs.
     pub segs: Vec<Seg2>,
